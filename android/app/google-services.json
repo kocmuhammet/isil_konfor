@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "965874554510",
+    "project_id": "isil-konfor",
+    "storage_bucket": "isil-konfor.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:965874554510:android:cd5a8a7e652e7834585bdf",
+        "android_client_info": {
+          "package_name": "com.example.isil_konfor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLYI9r4TVZ8vQKo9is4bT_XHgcqJ7sNsg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
