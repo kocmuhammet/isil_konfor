@@ -10,3 +10,7 @@ class AppColors {
   // Yeni eklenen bordo rengimiz
   static const Color activeMenuBordo = Color(0xFF800020);
 }
+class AppConstants {
+  // ... diğer kodların varsa altına ekle
+  static const String openWeatherApiKey = "1b6a13db933abb2b5272fbe7328279d9";
+}

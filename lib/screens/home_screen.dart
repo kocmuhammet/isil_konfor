@@ -1,489 +1,540 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart'; // <-- BUNU BURAYA EKLİYORUZ
-import '../utils/constants.dart';
+
+import '../models/weather_model.dart';
 import '../providers/health_provider.dart';
-import '../providers/weather_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/settings_provider.dart';
+import '../providers/steps_provider.dart';
+import '../providers/weather_provider.dart';
+import '../services/comfort_service.dart';
+import '../utils/app_theme.dart';
+import '../utils/responsive.dart';
+import '../widgets/data_card.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
+  /// Konumu ve hava durumunu yeniden çeker.
+  Future<void> _refresh(WidgetRef ref) async {
+    ref.invalidate(positionProvider);
+    try {
+      await ref.read(weatherProvider.future);
+    } catch (_) {
+      // Hata, ekrandaki hata kartında gösterilir.
+    }
+  }
+
+  String _greeting() {
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
+    if (name.isEmpty) return 'Merhaba 👋';
+    return 'Merhaba, ${name.split(' ').first} 👋';
+  }
+
+  String _formatSteps(int n) {
+    final s = n.toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buffer.write('.');
+      buffer.write(s[i]);
+    }
+    return buffer.toString();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Sağlayıcıdaki anlık kalp atış hızını okuyoruz
-    final heartRate = ref.watch(heartRateProvider);
-    // İnternetten gelecek hava durumunu dinliyoruz (Yükleniyor, Hata, veya Veri durumlarında olabilir)
-    final weatherAsyncValue = ref.watch(weatherProvider);
+    final p = context.palette;
+    final bio = ref.watch(biometricsProvider);
+    final stepsState = ref.watch(stepsProvider);
+    final weatherAsync = ref.watch(weatherProvider);
+    final locationAsync = ref.watch(locationNameProvider);
+    final themeMode = ref.watch(themeModeProvider);
 
-    final locationAsyncValue = ref.watch(locationNameProvider);
+    final weather = weatherAsync.valueOrNull;
+    final isLoading = weatherAsync.isLoading;
+    final aqi = weather?.aqi;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundWhite,
+      backgroundColor: p.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Üst Başlık (Kullanıcı Bilgisi ve Bildirim)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.menu, color: AppColors.textDark),
-                      const SizedBox(width: 16),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Merhaba, Muhammet 👋',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on,
-                                size: 14,
-                                color: AppColors.primaryGreen,
-                              ),
-                              const SizedBox(width: 4),
-                              locationAsyncValue.when(
-                                data: (locationName) => Text(
-                                  locationName,
-                                  style: const TextStyle(
-                                    color: AppColors.textGrey,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                loading: () => const Text(
-                                  'Konum aranıyor...',
-                                  style: TextStyle(
-                                    color: AppColors.textGrey,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                error: (err, stack) => const Text(
-                                  'Konum bulunamadı',
-                                  style: TextStyle(
-                                    color: AppColors.textGrey,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const Icon(
-                    Icons.notifications_none,
-                    color: AppColors.textDark,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Dış Hava Durumu Kartı
-              weatherAsyncValue.when(
-                loading: () => const SizedBox(
-                  height: 180,
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.primaryGreen,
-                    ),
-                  ),
-                ),
-                error: (error, stack) => Container(
-                  height: 180,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Veri alınamadı: $error',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ),
-                data: (weather) => Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Colors.teal.shade300, Colors.teal.shade100],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Dış Hava Durumu (Canlı)',
-                        style: TextStyle(color: Colors.white, fontSize: 16),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          // YENİ: Column'u Expanded içine aldık
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${weather.temperature.round()}°C',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 48,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  weather.description,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.cloud,
-                            color: Colors.white.withOpacity(0.9),
-                            size: 64,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildWeatherDetailItem(
-                            Icons.thermostat,
-                            'Hissedilen',
-                            '${weather.feelsLike.round()}°C',
-                          ),
-                          _buildWeatherDetailItem(
-                            Icons.water_drop,
-                            'Nem',
-                            '%${weather.humidity}',
-                          ),
-                          _buildWeatherDetailItem(
-                            Icons.air,
-                            'Rüzgar',
-                            '${(weather.windSpeed * 3.6).round()} km/sa',
-                          ), // m/s'yi km/sa'ya çevirdik
-                          _buildWeatherDetailItem(
-                            Icons.wb_sunny,
-                            'UV İndeksi',
-                            '5 (Orta)',
-                          ), // API ücretsiz sürümde UV vermediği için sabit
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Canlı Sağlık Verileriniz
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Canlı Sağlık Verileriniz',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  Text(
-                    'Detaylar >',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.primaryGreen,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // '72' yerine heartRate.toString() yazıyoruz!
-                  _buildDataCard(
-                    'Kalp Atış Hızı',
-                    heartRate.toString(),
-                    'bpm',
-                    Icons.favorite,
-                    Colors.redAccent,
-                  ),
-                  _buildDataCard(
-                    'Vücut Sıcaklığı',
-                    '36.5',
-                    '°C',
-                    Icons.device_thermostat,
-                    Colors.blueAccent,
-                  ),
-                  _buildDataCard(
-                    'HRV',
-                    '45',
-                    'ms',
-                    Icons.monitor_heart,
-                    Colors.green,
-                  ),
-                  _buildDataCard(
-                    'Adım Sayısı',
-                    '5.210',
-                    'adım',
-                    Icons.directions_walk,
-                    Colors.orange,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Çevresel Veriler
-              const Text(
-                'Çevresel Veriler',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildDataCard(
-                    'Hava Kalitesi',
-                    'İyi',
-                    'AQI 38',
-                    Icons.eco,
-                    Colors.green,
-                  ),
-                  _buildDataCard(
-                    'Nem Oranı',
-                    '%55',
-                    '',
-                    Icons.water_drop,
-                    Colors.blue,
-                  ),
-                  _buildDataCard(
-                    'Rüzgar Hızı',
-                    '12',
-                    'km/sa',
-                    Icons.air,
-                    Colors.purpleAccent,
-                  ),
-                  _buildDataCard(
-                    'Basınç',
-                    '1013',
-                    'hPa',
-                    Icons.compress,
-                    Colors.brown,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Alt Durum Kartı
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.lightGreen,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
+        child: RefreshIndicator(
+          color: p.primary,
+          onRefresh: () => _refresh(ref),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Üst başlık
+                Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primaryGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.check, color: Colors.white),
-                    ),
-                    const SizedBox(width: 16),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Konforlu bir gün geçiriyorsunuz!',
+                            _greeting(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
+                              fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textDark,
+                              color: p.textPrimary,
                             ),
                           ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Mevcut hava koşulları ve sağlık verilerinize göre şu an için ideal bir termal konfor durumundasınız.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textGrey,
-                            ),
+                          Row(
+                            children: [
+                              Icon(Icons.location_on, size: 14, color: p.primary),
+                              const SizedBox(width: 4),
+                              Expanded(child: _buildLocationText(locationAsync, p)),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                    const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                      color: AppColors.textGrey,
+                    // Geçici tema anahtarı (Ayarlar ekranı gelince oraya taşınacak)
+                    IconButton(
+                      tooltip: 'Tema',
+                      onPressed: () => ref.read(themeModeProvider.notifier).cycle(),
+                      icon: Icon(_themeIcon(themeMode), color: p.textPrimary),
+                    ),
+                    Icon(Icons.notifications_none, color: p.textPrimary),
+                  ],
+                ),
+                const SizedBox(height: 20),
+
+                // Dış hava durumu kartı
+                if (weatherAsync.hasError && !isLoading)
+                  _buildErrorCard(weatherAsync.error, () => _refresh(ref), p)
+                else if (weather == null)
+                  SizedBox(
+                    height: 180,
+                    child: Center(child: CircularProgressIndicator(color: p.primary)),
+                  )
+                else
+                  _buildWeatherCard(weather, isLoading, () => _refresh(ref)),
+                const SizedBox(height: 24),
+
+                // Sağlık verileri
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Sağlık Verileriniz',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (bio.simulated)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Saat: simülasyon',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: p.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                AdaptiveGrid(
+                  children: [
+                    DataCard(
+                      title: 'Kalp Atış Hızı',
+                      value: '${bio.heartRate}',
+                      unit: 'bpm',
+                      icon: Icons.favorite,
+                      iconColor: Colors.redAccent,
+                    ),
+                    DataCard(
+                      title: 'Vücut Sıcaklığı',
+                      value: bio.bodyTemp.toStringAsFixed(1),
+                      unit: '°C',
+                      icon: Icons.device_thermostat,
+                      iconColor: Colors.blueAccent,
+                    ),
+                    DataCard(
+                      title: 'HRV',
+                      value: '${bio.hrv}',
+                      unit: 'ms',
+                      icon: Icons.monitor_heart,
+                      iconColor: Colors.green,
+                    ),
+                    _buildStepsCard(ref, stepsState),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
+                // Çevresel veriler (canlı)
+                Text(
+                  'Çevresel Veriler',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AdaptiveGrid(
+                  children: [
+                    DataCard(
+                      title: 'Hava Kalitesi',
+                      value: weather?.aqiLabel ?? '--',
+                      unit: aqi != null ? 'AQI $aqi' : '',
+                      icon: Icons.eco,
+                      iconColor: _aqiColor(aqi),
+                    ),
+                    DataCard(
+                      title: 'Nem Oranı',
+                      value: weather != null ? '%${weather.humidity}' : '--',
+                      icon: Icons.water_drop,
+                      iconColor: Colors.blue,
+                    ),
+                    DataCard(
+                      title: 'Rüzgar Hızı',
+                      value: weather != null ? '${(weather.windSpeed * 3.6).round()}' : '--',
+                      unit: 'km/sa',
+                      icon: Icons.air,
+                      iconColor: Colors.purpleAccent,
+                    ),
+                    DataCard(
+                      title: 'Basınç',
+                      value: weather != null ? '${weather.pressure.round()}' : '--',
+                      unit: 'hPa',
+                      icon: Icons.compress,
+                      iconColor: Colors.brown,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
+                // Konfor analizi ve giyim önerisi
+                if (weather != null)
+                  _buildComfortCard(
+                    ComfortService.evaluate(weather, heartRate: bio.heartRate),
+                    p,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Yardımcılar
+  // ---------------------------------------------------------------
+
+  IconData _themeIcon(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.light:
+        return Icons.light_mode_outlined;
+      case ThemeMode.dark:
+        return Icons.dark_mode_outlined;
+      case ThemeMode.system:
+        return Icons.brightness_auto_outlined;
+    }
+  }
+
+  Widget _buildStepsCard(WidgetRef ref, StepsState s) {
+    switch (s.status) {
+      case StepsStatus.permissionDenied:
+        return DataCard(
+          title: 'Adım Sayısı',
+          value: '--',
+          unit: 'izin ver',
+          icon: Icons.directions_walk,
+          iconColor: Colors.orange,
+          onTap: () => ref.read(stepsProvider.notifier).requestAgain(),
+        );
+      case StepsStatus.unavailable:
+        return const DataCard(
+          title: 'Adım Sayısı',
+          value: '--',
+          unit: 'sensör yok',
+          icon: Icons.directions_walk,
+          iconColor: Colors.orange,
+        );
+      case StepsStatus.starting:
+      case StepsStatus.active:
+        return DataCard(
+          title: 'Adım Sayısı (bugün)',
+          value: _formatSteps(s.steps),
+          unit: 'adım',
+          icon: Icons.directions_walk,
+          iconColor: Colors.orange,
+        );
+    }
+  }
+
+  Widget _buildLocationText(AsyncValue<String> locationAsync, AppPalette p) {
+    final style = TextStyle(color: p.textSecondary, fontSize: 14);
+    return locationAsync.when(
+      data: (name) => Text(name, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+      loading: () => Text('Konum aranıyor...', style: style),
+      error: (err, stack) => Text('Konum bulunamadı', style: style),
+    );
+  }
+
+  Widget _buildWeatherCard(WeatherModel w, bool isLoading, VoidCallback onRefresh) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.teal.shade400, Colors.teal.shade200],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Dış Hava Durumu (Canlı)',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
+                ),
+              ),
+              _RefreshButton(loading: isLoading, onPressed: onRefresh),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${w.temperature.round()}°C',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 48,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      w.description,
+                      style: const TextStyle(color: Colors.white, fontSize: 16),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(w.icon, color: Colors.white.withOpacity(0.9), size: 64),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              _weatherDetail(Icons.thermostat, 'Hissedilen', '${w.feelsLike.round()}°C'),
+              _weatherDetail(Icons.water_drop, 'Nem', '%${w.humidity}'),
+              _weatherDetail(Icons.air, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/sa'),
+              _weatherDetail(Icons.wb_sunny, 'UV İndeksi', '${w.uvIndex.round()} (${w.uvLabel})'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Son güncelleme: ${_formatTime(w.updatedAt)}',
+            style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _weatherDetail(IconData icon, String label, String value) {
+    return Expanded(
+      child: Column(
+        children: [
+          Icon(icon, color: Colors.white, size: 20),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 10),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCard(Object? error, VoidCallback onRetry, AppPalette p) {
+    final message = (error ?? 'Bilinmeyen hata').toString().replaceFirst('Exception: ', '');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.red.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.red.withOpacity(0.35)),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.red, size: 36),
+          const SizedBox(height: 8),
+          const Text(
+            'Hava durumu alınamadı',
+            style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 15),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: p.textSecondary, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Tekrar Dene'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComfortCard(ComfortAdvice a, AppPalette p) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: a.color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: a.color.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: a.color, shape: BoxShape.circle),
+                child: Icon(a.icon, color: Colors.white),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${a.level} · Konfor skoru ${a.score}/100',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Isıl his: ${a.sensation}',
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          try {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text("Konum aranıyor... Lütfen bekleyin."),
-              ),
-            );
-
-            // İzin isteğini manuel olarak tetikliyoruz
-            LocationPermission permission =
-                await Geolocator.requestPermission();
-
-            if (permission == LocationPermission.whileInUse ||
-                permission == LocationPermission.always) {
-              Position position = await Geolocator.getCurrentPosition();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text("BAŞARILI! Enlem: ${position.latitude}"),
-                  backgroundColor: Colors.green,
-                ),
-              );
-              ref.invalidate(weatherProvider);
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text("İZİN REDDEDİLDİ: $permission"),
-                  backgroundColor: Colors.red,
-                ),
-              );
-            }
-          } catch (e) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text("HATA BULDUM: $e"),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-        },
-        backgroundColor: Colors.blue,
-        child: const Icon(Icons.location_searching, color: Colors.white),
-      ),
-    ); // <-- Scaffold'un kapanış parantezi
-  }
-
-  // Hava durumu kartı içindeki ufak detaylar için yardımcı widget
-  Widget _buildWeatherDetailItem(IconData icon, String label, String value) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white, size: 20),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 10),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+          const SizedBox(height: 14),
+          Text(
+            a.headline,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            a.detail,
+            style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+          ),
+          if (a.tips.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: a.tips
+                  .map(
+                    (tip) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: p.card,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Text(tip, style: TextStyle(fontSize: 11, color: p.textPrimary)),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
-  // Sağlık ve Çevresel veriler için kare kart yapısı yardımcı widget'ı
-  Widget _buildDataCard(
-    String title,
-    String value,
-    String unit,
-    IconData icon,
-    Color iconColor,
-  ) {
-    return Expanded(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.grey.withOpacity(0.05),
-              spreadRadius: 1,
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: iconColor, size: 28),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
-              maxLines: 2,
-            ),
-            const SizedBox(height: 4),
-            // HATAYI ÇÖZEN KISIM: FittedBox ekledik
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  if (unit.isNotEmpty)
-                    Text(
-                      ' $unit',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textGrey,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+  Color _aqiColor(int? aqi) {
+    if (aqi == null) return Colors.grey;
+    if (aqi <= 40) return Colors.green;
+    if (aqi <= 60) return Colors.orange;
+    return Colors.red;
+  }
+
+  String _formatTime(DateTime t) {
+    final h = t.hour.toString().padLeft(2, '0');
+    final m = t.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+}
+
+/// Hava durumu kartının sağ üstündeki yuvarlak yenileme butonu.
+class _RefreshButton extends StatelessWidget {
+  final bool loading;
+  final VoidCallback onPressed;
+
+  const _RefreshButton({required this.loading, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Yenile',
+      child: Material(
+        color: Colors.white.withOpacity(0.25),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: loading ? null : onPressed,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.refresh, color: Colors.white, size: 20),
+          ),
         ),
       ),
     );

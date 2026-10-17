@@ -1,21 +1,24 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../models/user_model.dart';
+import 'firestore_service.dart';
 
-// Riverpod üzerinden servise heryerden erişebilmek için Provider oluşturuyoruz
+// Auth servisine Firestore servisini de veriyoruz ki aynı anda çalışabilsinler
 final authServiceProvider = Provider<AuthService>((ref) {
-  return AuthService(FirebaseAuth.instance);
+  final firestoreService = ref.read(firestoreServiceProvider);
+  return AuthService(FirebaseAuth.instance, firestoreService);
 });
 
-// Anlık kullanıcıyı dinleyen State (Giriş yaptı mı, yapmadı mı?)
 final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authServiceProvider).authStateChanges;
 });
 
 class AuthService {
   final FirebaseAuth _auth;
+  final FirestoreService _firestoreService; // Firestore entegrasyonu
 
-  AuthService(this._auth);
+  AuthService(this._auth, this._firestoreService);
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
   User? get currentUser => _auth.currentUser;
@@ -23,14 +26,20 @@ class AuthService {
   // 1. E-Posta & Şifre ile Kayıt Olma
   Future<String> signUp({required String email, required String password}) async {
     try {
-      await _auth.createUserWithEmailAndPassword(email: email, password: password);
+      UserCredential cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+      
+      // Kayıt başarılıysa Firestore'a da kullanıcı profilini aç
+      if (cred.user != null) {
+        UserModel newUser = UserModel(uid: cred.user!.uid, email: cred.user!.email ?? email);
+        await _firestoreService.createUserIfNotExists(newUser);
+      }
       return "Başarılı";
     } on FirebaseAuthException catch (e) {
       return e.message ?? "Kayıt sırasında bir hata oluştu";
     }
   }
 
-  // 2. E-Posta & Şifre ile Giriş Yapma
+  // 2. E-Posta & Şifre ile Giriş Yapma (Giriş yaparken ekstra kayıt yapmaya gerek yok)
   Future<String> signIn({required String email, required String password}) async {
     try {
       await _auth.signInWithEmailAndPassword(email: email, password: password);
@@ -45,7 +54,7 @@ class AuthService {
     await _auth.signOut();
   }
 
-  // 4. Şifre Sıfırlama E-postası Gönderme
+  // 4. Şifre Sıfırlama
   Future<String> resetPassword({required String email}) async {
     try {
       await _auth.sendPasswordResetEmail(email: email);
@@ -60,7 +69,6 @@ class AuthService {
     try {
       final GoogleSignIn googleSignIn = GoogleSignIn();
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
-      
       if (googleUser == null) return "İptal edildi"; 
 
       final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
@@ -69,7 +77,18 @@ class AuthService {
         idToken: googleAuth.idToken,
       );
 
-      await _auth.signInWithCredential(credential);
+      UserCredential cred = await _auth.signInWithCredential(credential);
+      
+      // Google ile ilk kez giriyorsa Firestore'da profilini oluştur
+      if (cred.user != null) {
+        UserModel newUser = UserModel(
+          uid: cred.user!.uid, 
+          email: cred.user!.email ?? '',
+          name: cred.user!.displayName, // Google'daki ismini de çekiyoruz
+        );
+        await _firestoreService.createUserIfNotExists(newUser);
+      }
+
       return "Başarılı";
     } on FirebaseAuthException catch (e) {
       return e.message ?? "Google ile giriş yapılırken bir hata oluştu.";
@@ -78,7 +97,7 @@ class AuthService {
     }
   }
 
-  // 6. Telefon Numarasına SMS Gönderme
+  // 6. Telefon Numarasına SMS Gönderme (Aynı kalıyor)
   Future<void> verifyPhoneNumber({
     required String phoneNumber,
     required Function(String verificationId) codeSent,
@@ -87,14 +106,14 @@ class AuthService {
     await _auth.verifyPhoneNumber(
       phoneNumber: phoneNumber, 
       verificationCompleted: (PhoneAuthCredential credential) async {
-        await _auth.signInWithCredential(credential);
+        UserCredential cred = await _auth.signInWithCredential(credential);
+        if (cred.user != null) {
+          UserModel newUser = UserModel(uid: cred.user!.uid, email: cred.user!.phoneNumber ?? '');
+          await _firestoreService.createUserIfNotExists(newUser);
+        }
       },
-      verificationFailed: (FirebaseAuthException e) {
-        failed(e.message ?? 'Doğrulama başarısız oldu.');
-      },
-      codeSent: (String verificationId, int? resendToken) {
-        codeSent(verificationId);
-      },
+      verificationFailed: (FirebaseAuthException e) => failed(e.message ?? 'Doğrulama başarısız oldu.'),
+      codeSent: (String verificationId, int? resendToken) => codeSent(verificationId),
       codeAutoRetrievalTimeout: (String verificationId) {},
     );
   }
@@ -109,7 +128,12 @@ class AuthService {
         verificationId: verificationId,
         smsCode: smsCode,
       );
-      await _auth.signInWithCredential(credential);
+      UserCredential cred = await _auth.signInWithCredential(credential);
+      
+      if (cred.user != null) {
+        UserModel newUser = UserModel(uid: cred.user!.uid, email: cred.user!.phoneNumber ?? '');
+        await _firestoreService.createUserIfNotExists(newUser);
+      }
       return "Başarılı";
     } on FirebaseAuthException catch (e) {
       return e.message ?? "Kod hatalı veya süresi dolmuş.";

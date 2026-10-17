@@ -1,11 +1,13 @@
-import 'profile_screen.dart';
-import 'history_screen.dart';
-import 'health_screen.dart';
-import 'recommendations_screen.dart';
-import 'home_screen.dart';
 import 'package:flutter/material.dart';
-import '../utils/constants.dart';
 
+import '../utils/app_theme.dart';
+import 'health_screen.dart';
+import 'history_screen.dart';
+import 'home_screen.dart';
+import 'profile_screen.dart';
+import 'recommendations_screen.dart';
+
+/// Alt menülü ana iskelet: Ana Sayfa, Öneriler, Sağlık, Geçmiş, Profil.
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -16,101 +18,58 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
 
-  // Şimdilik boş sayfalar oluşturuyoruz, buraları tasarımlarına göre dolduracağız.
-  static const List<Widget> _pages = <Widget>[
-    HomeScreen(), // İlk sıraya yeni sayfamızı koyduk
+  final List<Widget> _pages = [
+    HomeScreen(),
     RecommendationsScreen(),
-    HealthScreen(), // Üçüncü sıraya Sağlık sayfamızı ekledik
-    HistoryScreen(), // Dördüncü sıraya Geçmiş sayfamızı ekledik
-    ProfileScreen(), // Beşinci ve son sıraya Profil sayfamızı ekledik!
+    HealthScreen(),
+    HistoryScreen(),
+    ProfileScreen(),
   ];
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      body: _pages[_selectedIndex], // Seçili sekmeye göre sayfayı göster
-      bottomNavigationBar: Container(
+      body: IndexedStack(index: _selectedIndex, children: _pages),
+      bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
-          boxShadow: [
-            BoxShadow(
-              color: Colors.grey.withOpacity(0.1),
-              spreadRadius: 1,
-              blurRadius: 10,
-              offset: const Offset(0, -3),
-            ),
-          ],
+          color: p.card,
+          border: Border(top: BorderSide(color: p.border)),
         ),
         child: BottomNavigationBar(
           currentIndex: _selectedIndex,
-          onTap: _onItemTapped,
+          onTap: (index) => setState(() => _selectedIndex = index),
           type: BottomNavigationBarType.fixed,
-          backgroundColor: Colors.white,
-          // Aktif sekme rengini bordo olarak değiştiriyoruz
-          selectedItemColor: AppColors.activeMenuBordo,
-          unselectedItemColor: AppColors.textGrey,
+          backgroundColor: p.card,
+          selectedItemColor: p.navActive,
+          unselectedItemColor: p.textSecondary,
           selectedFontSize: 12,
           unselectedFontSize: 12,
           elevation: 0,
-          items: const <BottomNavigationBarItem>[
+          items: const [
             BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.home_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.home),
-              ),
+              icon: Icon(Icons.home_outlined),
+              activeIcon: Icon(Icons.home),
               label: 'Ana Sayfa',
             ),
             BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.checkroom_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.checkroom),
-              ),
+              icon: Icon(Icons.checkroom_outlined),
+              activeIcon: Icon(Icons.checkroom),
               label: 'Öneriler',
             ),
             BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.favorite_border),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.favorite),
-              ),
+              icon: Icon(Icons.favorite_border),
+              activeIcon: Icon(Icons.favorite),
               label: 'Sağlık',
             ),
             BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.bar_chart_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.bar_chart),
-              ),
+              icon: Icon(Icons.bar_chart_outlined),
+              activeIcon: Icon(Icons.bar_chart),
               label: 'Geçmiş',
             ),
             BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.person_outline),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Icon(Icons.person),
-              ),
+              icon: Icon(Icons.person_outline),
+              activeIcon: Icon(Icons.person),
               label: 'Profil',
             ),
           ],

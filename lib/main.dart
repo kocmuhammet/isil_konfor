@@ -1,63 +1,65 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'firebase_options.dart';
-
-import 'utils/constants.dart';
-import 'screens/welcome_screen.dart';
+import 'providers/settings_provider.dart';
 import 'screens/main_screen.dart';
-import 'services/auth_service.dart'; // Auth Provider'ı dinlemek için ekledik
+import 'screens/welcome_screen.dart';
+import 'services/auth_service.dart';
+import 'utils/app_theme.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  final prefs = await SharedPreferences.getInstance();
+
+  runApp(
+    ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: const IsilKonforApp(),
+    ),
   );
-  runApp(const ProviderScope(child: IsilKonforApp()));
 }
 
-// Artık Riverpod'u dinleyeceğimiz için ConsumerWidget kullanıyoruz
 class IsilKonforApp extends ConsumerWidget {
   const IsilKonforApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Kullanıcının anlık giriş durumunu dinliyoruz
     final authState = ref.watch(authStateProvider);
+    final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(
       title: 'Isıl Konfor',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: AppColors.backgroundWhite,
-        primaryColor: AppColors.primaryGreen,
-        textTheme: GoogleFonts.poppinsTextTheme(Theme.of(context).textTheme),
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryGreen,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: themeMode,
+      // Tüm telefonlarda taşmayı önlemek için:
+      // 1) sistem yazı boyutu en fazla %120 büyütülür,
+      // 2) tablet/katlanabilir gibi geniş ekranlarda içerik 600 dp ile sınırlanır.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.2),
+          ),
+          child: ColoredBox(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
-        ),
-      ),
-      // home parametresini authState'e göre dinamik hale getirdik:
+        );
+      },
       home: authState.when(
-        data: (user) {
-          // Eğer user null değilse (giriş yapılmışsa) direkt Ana Sayfaya at
-          if (user != null) {
-            return const MainScreen();
-          }
-          // Eğer giriş yapılmamışsa Karşılama (Giriş) ekranını göster
-          return const WelcomeScreen();
-        },
-        // Durum kontrol edilirken ekranda kısa süreli bir yükleniyor ikonu çıkar
-        loading: () => const Scaffold(
-          body: Center(child: CircularProgressIndicator(color: AppColors.primaryGreen)),
-        ),
-        // Beklenmeyen bir hata olursa güvenlik amaçlı WelcomeScreen'e at
+        data: (user) => user != null ? const MainScreen() : const WelcomeScreen(),
+        loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
         error: (error, stackTrace) => const WelcomeScreen(),
       ),
     );
