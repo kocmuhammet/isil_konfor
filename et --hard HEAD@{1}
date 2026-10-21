@@ -1,0 +1,8 @@
+[33m293534a[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m HEAD@{0}: commit (merge): Merge branch 'main' of https://github.com/kocmuhammet/isil_konfor
+[33m87cd460[m HEAD@{1}: commit: uygulama 1.0.0 versiyonu kontrolleri tamamlandı ve prototipin son halini aldı devamında gerekli güncellemeler yapılmaya devam edecektir.
+[33m6ec456c[m HEAD@{2}: commit (amend): App theme lib/utils/app_theme.dart (yeni)
+[33mf7684c9[m HEAD@{3}: pull --rebase origin main (finish): returning to refs/heads/main
+[33mf7684c9[m HEAD@{4}: pull --rebase origin main (pick): App theme lib/utils/app_theme.dart (yeni)
+[33m5536d80[m HEAD@{5}: pull --rebase origin main (start): checkout 5536d8084deed4aac4c2266782cf1df05747b2e8
+[33mf8f8658[m HEAD@{6}: commit: App theme lib/utils/app_theme.dart (yeni)
+[33m8f9cb26[m HEAD@{7}: commit (initial): first commit
