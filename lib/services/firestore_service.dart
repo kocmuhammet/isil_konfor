@@ -1,27 +1,22 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/user_model.dart';
 
-// Riverpod üzerinden Firestore servisine her yerden erişmek için
-final firestoreServiceProvider = Provider<FirestoreService>((ref) {
-  return FirestoreService();
-});
+final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  // 1. Kullanıcı İlk Kez Kayıt Olduğunda Veritabanında Oluşturma
+  // 1. Kullanıcı ilk kez kayıt olduğunda veritabanında oluşturma
   Future<void> createUserIfNotExists(UserModel user) async {
-    // Önce bu kullanıcının veritabanında olup olmadığına bakıyoruz
     final doc = await _db.collection('users').doc(user.uid).get();
-    
-    // Eğer yoksa (yeni kayıt), veritabanına ekle
     if (!doc.exists) {
-      await _db.collection('users').doc(user.uid).set(user.toMap());
+      await _db.collection('users').doc(user.uid).set(user.toMap(forCreate: true));
     }
   }
 
-  // 2. Profil Ekranında Göstermek İçin Kullanıcı Verisini Çekme
+  // 2. Kullanıcı verisini çekme
   Future<UserModel?> getUser(String uid) async {
     final doc = await _db.collection('users').doc(uid).get();
     if (doc.exists && doc.data() != null) {
@@ -30,9 +25,18 @@ class FirestoreService {
     return null;
   }
 
-  // 3. Kullanıcı Kendi Bilgilerini (Boy, Kilo vb.) Güncellediğinde
+  // 3. Profil bilgilerini (boy, kilo vb.) güncelleme
   Future<void> updateUser(UserModel user) async {
-    // Sadece değişen alanları güncellemek için merge: true kullanıyoruz
     await _db.collection('users').doc(user.uid).set(user.toMap(), SetOptions(merge: true));
+  }
+
+  // 4. Tek tek alan güncelleme (ad, fotoğraf vb.)
+  Future<void> updateFields(String uid, Map<String, dynamic> fields) async {
+    await _db.collection('users').doc(uid).set(fields, SetOptions(merge: true));
+  }
+
+  // 5. Profil fotoğrafını kaldırma
+  Future<void> removePhoto(String uid) async {
+    await _db.collection('users').doc(uid).update({'photoBase64': FieldValue.delete()});
   }
 }

@@ -3,15 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/weather_model.dart';
+import '../providers/feedback_provider.dart';
 import '../providers/health_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/steps_provider.dart';
+import '../providers/user_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
+import '../services/feedback_service.dart';
+import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
+import '../widgets/common_widgets.dart';
 import '../widgets/data_card.dart';
+import 'feedback_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -26,10 +33,13 @@ class HomeScreen extends ConsumerWidget {
     }
   }
 
-  String _greeting() {
-    final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
-    if (name.isEmpty) return 'Merhaba 👋';
-    return 'Merhaba, ${name.split(' ').first} 👋';
+  String _greeting(String? profileName) {
+    final fromProfile = profileName?.trim() ?? '';
+    final name = fromProfile.isNotEmpty
+        ? fromProfile
+        : (FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '');
+    if (name.isEmpty) return 'Merhaba ';
+    return 'Merhaba ${name.split(' ').first} ';
   }
 
   String _formatSteps(int n) {
@@ -50,8 +60,13 @@ class HomeScreen extends ConsumerWidget {
     final weatherAsync = ref.watch(weatherProvider);
     final locationAsync = ref.watch(locationNameProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final profileName = ref.watch(userStreamProvider).valueOrNull?.name;
+    final personalOffset = ref.watch(personalOffsetProvider);
 
-    final weather = weatherAsync.valueOrNull;
+    final liveWeather = weatherAsync.valueOrNull;
+    final cachedWeather = ref.watch(cachedWeatherProvider);
+    final weather = liveWeather ?? cachedWeather; // canlı yoksa son kayıtlı veri
+    final isStale = liveWeather == null && cachedWeather != null;
     final isLoading = weatherAsync.isLoading;
     final aqi = weather?.aqi;
 
@@ -74,14 +89,17 @@ class HomeScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _greeting(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: p.textPrimary,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _greeting(profileName),
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: p.textPrimary,
+                              ),
                             ),
                           ),
                           Row(
@@ -106,15 +124,43 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: 20),
 
                 // Dış hava durumu kartı
-                if (weatherAsync.hasError && !isLoading)
-                  _buildErrorCard(weatherAsync.error, () => _refresh(ref), p)
+                if (weather == null && weatherAsync.hasError && !isLoading)
+                  _buildErrorCard(
+                    weatherAsync.error,
+                    () => _refresh(ref),
+                    p,
+                    onGrant: weatherAsync.error is LocationPermissionException
+                        ? () => requestLocationPermission(ref)
+                        : null,
+                  )
                 else if (weather == null)
                   SizedBox(
                     height: 180,
-                    child: Center(child: CircularProgressIndicator(color: p.primary)),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: p.primary),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Hava durumu alınıyor...',
+                            style: TextStyle(fontSize: 12, color: p.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
                   )
                 else
-                  _buildWeatherCard(weather, isLoading, () => _refresh(ref)),
+                  _buildWeatherCard(
+                    weather,
+                    isLoading,
+                    () => _refresh(ref),
+                    note: isStale
+                        ? (weatherAsync.hasError && !isLoading
+                            ? 'Güncel veri alınamadı, son kayıtlı veri gösteriliyor.'
+                            : 'Son kayıtlı veri gösteriliyor, güncelleniyor...')
+                        : null,
+                  ),
                 const SizedBox(height: 24),
 
                 // Sağlık verileri
@@ -223,9 +269,15 @@ class HomeScreen extends ConsumerWidget {
                 // Konfor analizi ve giyim önerisi
                 if (weather != null)
                   _buildComfortCard(
-                    ComfortService.evaluate(weather, heartRate: bio.heartRate),
+                    ComfortService.evaluate(
+                      weather,
+                      heartRate: bio.heartRate,
+                      personalOffset: personalOffset,
+                    ),
                     p,
                   ),
+                const SizedBox(height: 16),
+                _buildFeedbackCard(context, ref, p, weather != null),
               ],
             ),
           ),
@@ -273,7 +325,7 @@ class HomeScreen extends ConsumerWidget {
         return DataCard(
           title: 'Adım Sayısı (bugün)',
           value: _formatSteps(s.steps),
-          unit: 'adım',
+          unit: (s.status == StepsStatus.starting && s.steps == 0) ? 'sensör bekleniyor' : 'adım',
           icon: Icons.directions_walk,
           iconColor: Colors.orange,
         );
@@ -289,7 +341,12 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeatherCard(WeatherModel w, bool isLoading, VoidCallback onRefresh) {
+  Widget _buildWeatherCard(
+    WeatherModel w,
+    bool isLoading,
+    VoidCallback onRefresh, {
+    String? note,
+  }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -352,7 +409,7 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'Son güncelleme: ${_formatTime(w.updatedAt)}',
+            note ?? 'Son güncelleme: ${_formatTime(w.updatedAt)}',
             style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11),
           ),
         ],
@@ -386,8 +443,13 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildErrorCard(Object? error, VoidCallback onRetry, AppPalette p) {
-    final message = (error ?? 'Bilinmeyen hata').toString().replaceFirst('Exception: ', '');
+  Widget _buildErrorCard(
+    Object? error,
+    VoidCallback onRetry,
+    AppPalette p, {
+    VoidCallback? onGrant,
+  }) {
+    final message = friendlyError(error);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -411,11 +473,18 @@ class HomeScreen extends ConsumerWidget {
             style: TextStyle(color: p.textSecondary, fontSize: 12),
           ),
           const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Tekrar Dene'),
-          ),
+          if (onGrant != null)
+            ElevatedButton.icon(
+              onPressed: onGrant,
+              icon: const Icon(Icons.location_on_outlined),
+              label: const Text('Konum iznini ver'),
+            )
+          else
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Tekrar Dene'),
+            ),
         ],
       ),
     );
@@ -489,6 +558,91 @@ class HomeScreen extends ConsumerWidget {
                   .toList(),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// "Kişisel Konfor Durumu": tek dokunuşla geri bildirim (PDF Ek-3).
+  Widget _buildFeedbackCard(BuildContext context, WidgetRef ref, AppPalette p, bool enabled) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Kişisel Konfor Durumu',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const FeedbackScreen()),
+                ),
+                child: const Text('Ayrıntılı form'),
+              ),
+            ],
+          ),
+          Text(
+            'Şu an nasıl hissediyorsun? Cevapların önerileri sana göre ayarlar.',
+            style: TextStyle(fontSize: 12, color: p.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          AdaptiveGrid(
+            minItemWidth: 90,
+            maxColumns: 5,
+            spacing: 8,
+            children: [
+              for (final o in feedbackOptions)
+                Material(
+                  color: p.background,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: p.border),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: !enabled
+                        ? null
+                        : () async {
+                            final ok = await submitFeedback(
+                              ref,
+                              vote: o.$1,
+                              activity: 'Belirtilmedi',
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok ? 'Geri bildirim kaydedildi: ${o.$3}' : 'Hava verisi henüz yok.',
+                                ),
+                              ),
+                            );
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(o.$2, style: const TextStyle(fontSize: 26)),
+                          const SizedBox(height: 4),
+                          Text(
+                            o.$3,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 10.5, color: p.textPrimary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );

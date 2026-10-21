@@ -1,237 +1,246 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart'; // Grafikler için paketimiz
-import '../utils/constants.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class HealthScreen extends StatefulWidget {
+import '../models/history_models.dart';
+import '../providers/history_provider.dart';
+import '../providers/settings_provider.dart';
+import '../utils/app_theme.dart';
+import '../utils/responsive.dart';
+import '../utils/tr_date.dart';
+import '../widgets/common_widgets.dart';
+import '../widgets/trend_chart.dart';
+
+class HealthScreen extends ConsumerWidget {
   const HealthScreen({super.key});
 
-  @override
-  State<HealthScreen> createState() => _HealthScreenState();
-}
+  Future<void> _pickDate(BuildContext context, WidgetRef ref, PeriodSel sel) async {
+    final today = dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: sel.anchor,
+      firstDate: addDays(today, -365),
+      lastDate: today,
+    );
+    if (picked != null) ref.read(healthPeriodProvider.notifier).setAnchor(picked);
+  }
 
-class _HealthScreenState extends State<HealthScreen> {
-  // Aktif olan sekmeyi tutmak için (0: Gün, 1: Hafta, 2: Ay)
-  int _selectedTabIndex = 0;
+  double _avg(List<FlSpot> s) =>
+      s.isEmpty ? 0 : s.map((e) => e.y).reduce((a, b) => a + b) / s.length;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    ref.watch(historyVersionProvider);
+    final sel = ref.watch(healthPeriodProvider);
+    final demo = ref.watch(demoDataProvider);
+    final store = ref.watch(historyStoreProvider);
+    final notifier = ref.read(healthPeriodProvider.notifier);
+
+    final isDay = sel.period == Period.day;
+    final count = isDay ? 24 : sel.period.days;
+    final maxX = (count - 1).toDouble();
+
+    final hr = <FlSpot>[];
+    final hrv = <FlSpot>[];
+    final temp = <FlSpot>[];
+    final stepVals = List<double>.filled(count, 0);
+
+    int stepsMetric = 0;
+    double sleepMetric = 0;
+
+    if (isDay) {
+      final hours = store.hourly(sel.anchor, demo: demo);
+      for (var i = 0; i < 24; i++) {
+        final h = hours[i];
+        if (h == null) continue;
+        hr.add(FlSpot(i.toDouble(), h.hr));
+        hrv.add(FlSpot(i.toDouble(), h.hrv));
+        temp.add(FlSpot(i.toDouble(), h.temp));
+        stepVals[i] = h.steps.toDouble();
+      }
+      final d = store.dayStat(sel.anchor, demo: demo);
+      stepsMetric = d.steps;
+      sleepMetric = d.sleep;
+    } else {
+      final days = store.days(sel.anchor, count, demo: demo);
+      final withData = <DayStat>[];
+      for (var i = 0; i < days.length; i++) {
+        final d = days[i];
+        if (!d.hasData) continue;
+        withData.add(d);
+        hr.add(FlSpot(i.toDouble(), d.hr));
+        hrv.add(FlSpot(i.toDouble(), d.hrv));
+        temp.add(FlSpot(i.toDouble(), d.temp));
+        stepVals[i] = d.steps.toDouble();
+      }
+      if (withData.isNotEmpty) {
+        stepsMetric = (withData.fold<int>(0, (s, e) => s + e.steps) / withData.length).round();
+        sleepMetric = withData.fold<double>(0, (s, e) => s + e.sleep) / withData.length;
+      }
+    }
+
+    String xLabel(int i) {
+      if (isDay) return hourLabel(i);
+      final d = addDays(sel.start, i);
+      if (sel.period == Period.week) return trDaysShort[d.weekday - 1];
+      return '${d.day}';
+    }
+
+    final interval = isDay ? 6.0 : (sel.period == Period.week ? 1.0 : 5.0);
+    final barWidth = isDay ? 7.0 : (sel.period == Period.week ? 16.0 : 5.0);
+    final kcal = (stepsMetric * 0.04).round();
+    final activeMin = (stepsMetric / 100).round();
+
     return Scaffold(
-      backgroundColor: AppColors.backgroundWhite,
+      backgroundColor: p.background,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundWhite,
-        elevation: 0,
-        title: const Text(
+        title: Text(
           'Sağlık Verileri',
-          style: TextStyle(
-            color: AppColors.textDark,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.textPrimary),
         ),
         centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.menu, color: AppColors.textDark),
-          onPressed: () {},
-        ),
         actions: [
           IconButton(
-            icon: const Icon(
-              Icons.calendar_today_outlined,
-              color: AppColors.textDark,
-            ),
-            onPressed: () {},
+            tooltip: 'Tarih seç',
+            icon: Icon(Icons.calendar_today_outlined, color: p.textPrimary),
+            onPressed: () => _pickDate(context, ref, sel),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
+      body: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
           children: [
-            // Üst Sekmeler (Gün - Hafta - Ay)
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade200,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                children: [
-                  _buildTabButton('Gün', 0),
-                  _buildTabButton('Hafta', 1),
-                  _buildTabButton('Ay', 2),
-                ],
-              ),
+            PeriodTabs(value: sel.period, onChanged: notifier.setPeriod),
+            const SizedBox(height: 16),
+            PeriodHeader(
+              sel: sel,
+              onPrev: () => notifier.shift(-1),
+              onNext: () => notifier.shift(1),
+              onPickDate: () => _pickDate(context, ref, sel),
             ),
-            const SizedBox(height: 24),
-
-            // Kalp Atış Hızı Kartı (Çizgi Grafik)
-            _buildChartCard(
+            const SizedBox(height: 12),
+            const InfoNote(
+              icon: Icons.science_outlined,
+              text:
+                  'Akıllı saat verileri (nabız, HRV, vücut ısısı, uyku) şimdilik simülasyondur. '
+                  'Adım verisi telefonunuzun sensöründen gelir.',
+            ),
+            const SizedBox(height: 16),
+            _MetricCard(
               title: 'Kalp Atış Hızı',
-              value: '72',
-              unit: 'bpm',
               icon: Icons.favorite,
-              iconColor: Colors.redAccent,
-              chart: _buildLineChart(Colors.redAccent, false),
+              color: Colors.redAccent,
+              value: hr.isEmpty ? '--' : '${_avg(hr).round()}',
+              unit: 'bpm',
+              chart: TrendLineChart(
+                spots: hr, color: Colors.redAccent, maxX: maxX, interval: interval, xLabel: xLabel,
+              ),
             ),
             const SizedBox(height: 16),
-
-            // HRV Kartı (Noktalı Çizgi Grafik)
-            _buildChartCard(
+            _MetricCard(
               title: 'Kalp Atış Değişkenliği (HRV)',
-              value: '45',
-              unit: 'ms',
               icon: Icons.monitor_heart,
-              iconColor: Colors.green,
-              chart: _buildLineChart(Colors.green, true),
+              color: Colors.green,
+              value: hrv.isEmpty ? '--' : '${_avg(hrv).round()}',
+              unit: 'ms',
+              chart: TrendLineChart(
+                spots: hrv, color: Colors.green, maxX: maxX, interval: interval, xLabel: xLabel, dots: true,
+              ),
             ),
             const SizedBox(height: 16),
-
-            // Vücut Sıcaklığı (Alan Grafik)
-            _buildChartCard(
+            _MetricCard(
               title: 'Vücut Sıcaklığı',
-              value: '36.5',
-              unit: '°C',
               icon: Icons.device_thermostat,
-              iconColor: Colors.blueAccent,
-              chart: _buildAreaChart(Colors.blueAccent),
+              color: Colors.blueAccent,
+              value: temp.isEmpty ? '--' : _avg(temp).toStringAsFixed(1),
+              unit: '°C',
+              chart: TrendLineChart(
+                spots: temp, color: Colors.blueAccent, maxX: maxX, interval: interval, xLabel: xLabel,
+                dots: true, filled: true,
+              ),
             ),
             const SizedBox(height: 16),
-
-            // Aktivite Seviyesi (Bar Grafik)
-            _buildChartCard(
+            _MetricCard(
               title: 'Aktivite Seviyesi',
-              value: '5.210',
-              unit: 'adım',
               icon: Icons.directions_run,
-              iconColor: Colors.purpleAccent,
-              chart: _buildBarChart(Colors.purpleAccent),
+              color: Colors.purpleAccent,
+              value: formatInt(stepsMetric),
+              unit: isDay ? 'adım' : 'adım / gün',
+              chart: TrendBarChart(
+                values: stepVals, color: Colors.purpleAccent, interval: interval,
+                xLabel: xLabel, barWidth: barWidth,
+              ),
             ),
-            const SizedBox(height: 24),
-
-            // Alt Özet Kartları
-            Row(
+            const SizedBox(height: 16),
+            AdaptiveGrid(
+              minItemWidth: 120,
+              maxColumns: 4,
               children: [
-                _buildSummaryCard(
-                  'Adım',
-                  '5.210',
-                  'adım',
-                  Icons.directions_walk,
-                  Colors.green,
-                ),
-                const SizedBox(width: 8),
-                _buildSummaryCard(
-                  'Kalori',
-                  '320',
-                  'kcal',
-                  Icons.local_fire_department,
-                  Colors.orange,
-                ),
-                const SizedBox(width: 8),
-                _buildSummaryCard(
-                  'Aktif Süre',
-                  '48',
-                  'dk',
-                  Icons.schedule,
-                  Colors.blue,
-                ),
-                const SizedBox(width: 8),
-                _buildSummaryCard(
-                  'Uyku Süresi',
-                  '7.2',
-                  'saat',
-                  Icons.bed,
-                  Colors.purple,
-                ),
+                _SummaryTile(Icons.directions_walk, Colors.green, isDay ? 'Adım' : 'Adım (ort.)', formatInt(stepsMetric), 'adım'),
+                _SummaryTile(Icons.local_fire_department, Colors.orange, 'Kalori (tahmini)', '$kcal', 'kcal'),
+                _SummaryTile(Icons.schedule, Colors.blue, 'Aktif Süre', '$activeMin', 'dk'),
+                _SummaryTile(Icons.bed, Colors.purple, 'Uyku (sim.)', sleepMetric.toStringAsFixed(1), 'saat'),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
+}
 
-  // Özel Sekme Butonu
-  Widget _buildTabButton(String text, int index) {
-    bool isSelected = _selectedTabIndex == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedTabIndex = index;
-          });
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textGrey,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+class _MetricCard extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final String value;
+  final String unit;
+  final Widget chart;
 
-  // Genel Grafik Kartı İskeleti
-  Widget _buildChartCard({
-    required String title,
-    required String value,
-    required String unit,
-    required IconData icon,
-    required Color iconColor,
-    required Widget chart,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.05),
-            blurRadius: 10,
-            spreadRadius: 1,
-          ),
-        ],
-      ),
+  const _MetricCard({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.unit,
+    required this.chart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: iconColor.withOpacity(0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: iconColor, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 22),
               ),
-              const Text(
-                'Ortalama',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
               ),
+              const SizedBox(width: 8),
+              Text('Ortalama', style: TextStyle(fontSize: 11, color: p.textSecondary)),
             ],
           ),
           const SizedBox(height: 12),
@@ -241,191 +250,68 @@ class _HealthScreenState extends State<HealthScreen> {
             children: [
               Text(
                 value,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
+                style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: p.textPrimary),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  unit,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
               ),
-              const SizedBox(width: 4),
-              Text(
-                unit,
-                style: const TextStyle(fontSize: 14, color: AppColors.textGrey),
-              ),
             ],
           ),
-          const SizedBox(height: 16),
-          // Grafik Alanı
-          SizedBox(height: 80, child: chart),
-          const SizedBox(height: 8),
-          // X Ekseni saatleri (Göstermelik)
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '00:00',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-              ),
-              Text(
-                '06:00',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-              ),
-              Text(
-                '12:00',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-              ),
-              Text(
-                '18:00',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-              ),
-              Text(
-                '24:00',
-                style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-              ),
-            ],
-          ),
+          const SizedBox(height: 12),
+          chart,
         ],
       ),
     );
   }
+}
 
-  // En alttaki küçük özet kartları
-  Widget _buildSummaryCard(
-    String title,
-    String value,
-    String unit,
-    IconData icon,
-    Color color,
-  ) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.2)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 10, color: AppColors.textDark),
-            ),
-            const SizedBox(height: 4),
-            Text(
+class _SummaryTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String value;
+  final String unit;
+
+  const _SummaryTile(this.icon, this.color, this.title, this.value, this.unit);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.30)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: color, size: 26),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: p.textPrimary),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
               value,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            Text(
-              unit,
-              style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- GRAFİK YARDIMCI WIDGET'LARI (fl_chart kullanarak) ---
-
-  Widget _buildLineChart(Color color, bool showDots) {
-    return LineChart(
-      LineChartData(
-        gridData: const FlGridData(show: false),
-        titlesData: const FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        lineBarsData: [
-          LineChartBarData(
-            // Örnek veriler (İleride API'den gelecek)
-            spots: const [
-              FlSpot(0, 3),
-              FlSpot(1, 4),
-              FlSpot(2, 2.5),
-              FlSpot(3, 4.5),
-              FlSpot(4, 3),
-              FlSpot(5, 5),
-              FlSpot(6, 4),
-              FlSpot(7, 6),
-            ],
-            isCurved: true,
-            color: color,
-            barWidth: 2,
-            dotData: FlDotData(show: showDots), // Noktaları göster/gizle
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAreaChart(Color color) {
-    return LineChart(
-      LineChartData(
-        gridData: const FlGridData(show: false),
-        titlesData: const FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        lineBarsData: [
-          LineChartBarData(
-            spots: const [
-              FlSpot(0, 36.5),
-              FlSpot(1, 36.6),
-              FlSpot(2, 36.4),
-              FlSpot(3, 36.7),
-              FlSpot(4, 36.5),
-              FlSpot(5, 36.8),
-              FlSpot(6, 36.6),
-              FlSpot(7, 36.5),
-            ],
-            isCurved: true,
-            color: color,
-            barWidth: 2,
-            dotData: const FlDotData(show: true),
-            belowBarData: BarAreaData(
-              show: true,
-              color: color.withOpacity(0.2), // Grafiğin altını doldurur
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: p.textPrimary),
             ),
           ),
+          Text(unit, style: TextStyle(fontSize: 11, color: p.textSecondary)),
         ],
       ),
-    );
-  }
-
-  Widget _buildBarChart(Color color) {
-    return BarChart(
-      BarChartData(
-        gridData: const FlGridData(show: false),
-        titlesData: const FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        barGroups: [
-          _makeBarData(0, 5, color),
-          _makeBarData(1, 7, color),
-          _makeBarData(2, 4, color),
-          _makeBarData(3, 8, color),
-          _makeBarData(4, 3, color),
-          _makeBarData(5, 6, color),
-          _makeBarData(6, 9, color),
-          _makeBarData(7, 5, color),
-        ],
-      ),
-    );
-  }
-
-  BarChartGroupData _makeBarData(int x, double y, Color color) {
-    return BarChartGroupData(
-      x: x,
-      barRods: [
-        BarChartRodData(
-          toY: y,
-          color: color.withOpacity(0.6),
-          width: 12,
-          borderRadius: BorderRadius.circular(4),
-        ),
-      ],
     );
   }
 }

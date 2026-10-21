@@ -52,11 +52,15 @@ class DataCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: p.textSecondary),
+                    // Tek satır + gerekirse küçülür: kart yüksekliği hep aynı kalır, taşma olmaz.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 11, color: p.textSecondary),
+                      ),
                     ),
                     const SizedBox(height: 2),
                     FittedBox(

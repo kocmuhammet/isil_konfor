@@ -1,917 +1,666 @@
-import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart'; // Riverpod eklendi
-import '../utils/constants.dart';
-import '../providers/history_provider.dart'; // Yeni sağlayıcımız eklendi
-import 'dart:math'; // Rastgele sayılar için
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-// StatefulWidget yerine ConsumerStatefulWidget kullanıyoruz
-class HistoryScreen extends ConsumerStatefulWidget {
-  const HistoryScreen({super.key});
+import '../models/history_models.dart';
+import '../providers/history_provider.dart';
+import '../providers/settings_provider.dart';
+import '../utils/app_theme.dart';
+import '../utils/responsive.dart';
+import '../utils/tr_date.dart';
+import '../widgets/common_widgets.dart';
+import '../widgets/trend_chart.dart';
 
-  @override
-  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+const Color _good = Color(0xFF4CAF50);
+const Color _mid = Color(0xFFFF9800);
+const Color _bad = Color(0xFFF44336);
+
+String _label(double s) => s >= 70 ? 'İyi' : (s >= 40 ? 'Orta' : 'Kötü');
+Color _color(double s) => s >= 70 ? _good : (s >= 40 ? _mid : _bad);
+
+double? _mean(Iterable<double> v) {
+  final list = v.toList();
+  if (list.isEmpty) return null;
+  return list.reduce((a, b) => a + b) / list.length;
 }
 
-// State yerine ConsumerState kullanıyoruz
-class _HistoryScreenState extends ConsumerState<HistoryScreen> {
-  int _selectedTabIndex = 1;
+class _Row {
+  final String label;
+  final double? score;
+  final double? temp;
+  final int steps;
+  const _Row(this.label, this.score, this.temp, this.steps);
+}
+
+class _Worst {
+  final DateTime date;
+  final int hour;
+  final double score;
+  const _Worst(this.date, this.hour, this.score);
+}
+
+class HistoryScreen extends ConsumerWidget {
+  const HistoryScreen({super.key});
+
+  Future<void> _pickDate(BuildContext context, WidgetRef ref, PeriodSel sel) async {
+    final today = dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: sel.anchor,
+      firstDate: addDays(today, -365),
+      lastDate: today,
+    );
+    if (picked != null) ref.read(historyPeriodProvider.notifier).setAnchor(picked);
+  }
 
   @override
-  Widget build(BuildContext context) {
-    // 1. Haftalık skorları Riverpod'dan okuyoruz
-    final weeklyScores = ref.watch(weeklyScoresProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    ref.watch(historyVersionProvider);
+    final sel = ref.watch(historyPeriodProvider);
+    final demo = ref.watch(demoDataProvider);
+    final store = ref.watch(historyStoreProvider);
+    final notifier = ref.read(historyPeriodProvider.notifier);
 
-    // 2. Ortalamayı otomatik olarak hesaplıyoruz
-    final averageScore =
-        (weeklyScores.reduce((a, b) => a + b) / weeklyScores.length).round();
+    final isDay = sel.period == Period.day;
+    final count = sel.period.days;
+
+    List<HourStat?> hours = [];
+    List<DayStat> days = [];
+    if (isDay) {
+      hours = store.hourly(sel.anchor, demo: demo);
+    } else {
+      days = store.days(sel.anchor, count, demo: demo);
+    }
+
+    // --- Grafik noktaları ve skorlar ---
+    final spots = <FlSpot>[];
+    final vals = <double>[];
+    var anySim = false;
+    if (isDay) {
+      for (var i = 0; i < 24; i++) {
+        final h = hours[i];
+        if (h == null) continue;
+        if (h.simulated) anySim = true;
+        final s = h.score;
+        if (s != null) {
+          spots.add(FlSpot(i.toDouble(), s));
+          vals.add(s);
+        }
+      }
+    } else {
+      for (var i = 0; i < days.length; i++) {
+        final d = days[i];
+        if (!d.hasData) continue;
+        if (d.simulated) anySim = true;
+        final s = d.score;
+        if (s != null) {
+          spots.add(FlSpot(i.toDouble(), s));
+          vals.add(s);
+        }
+      }
+    }
+    final avgScore = _mean(vals);
+
+    // --- Önceki dönemle karşılaştırma ---
+    final prevAnchor = addDays(sel.anchor, -sel.period.days);
+    double? prevAvg;
+    if (isDay) {
+      prevAvg = _mean(store.hourly(prevAnchor, demo: demo).map((e) => e?.score).whereType<double>());
+    } else {
+      prevAvg = _mean(store.days(prevAnchor, count, demo: demo).map((e) => e.score).whereType<double>());
+    }
+    final diff = (avgScore != null && prevAvg != null) ? (avgScore - prevAvg).round() : null;
+    final compareText =
+        isDay ? 'Önceki güne göre' : (sel.period == Period.week ? 'Önceki haftaya göre' : 'Önceki aya göre');
+
+    // --- Tablo satırları ---
+    final rows = <_Row>[];
+    if (isDay) {
+      for (var b = 0; b < 6; b++) {
+        final slice = hours.sublist(b * 4, b * 4 + 4).whereType<HourStat>().toList();
+        final end = (b + 1) * 4;
+        rows.add(_Row(
+          '${hourLabel(b * 4)} – ${end == 24 ? '24:00' : hourLabel(end)}',
+          _mean(slice.map((e) => e.score).whereType<double>()),
+          _mean(slice.map((e) => e.temp)),
+          slice.fold<int>(0, (s, e) => s + e.steps),
+        ));
+      }
+    } else if (sel.period == Period.week) {
+      for (final d in days) {
+        if (!d.hasData) continue;
+        rows.add(_Row(dayMonthWeekday(d.date), d.score, d.temp, d.steps));
+      }
+    } else {
+      for (var i = 0; i < days.length; i += 7) {
+        final chunk = days.sublist(i, i + 7 > days.length ? days.length : i + 7);
+        final withData = chunk.where((e) => e.hasData).toList();
+        rows.add(_Row(
+          '${dayMonthShort(chunk.first.date)} – ${dayMonthShort(chunk.last.date)}',
+          _mean(withData.map((e) => e.score).whereType<double>()),
+          _mean(withData.map((e) => e.temp)),
+          withData.fold<int>(0, (s, e) => s + e.steps),
+        ));
+      }
+    }
+
+    // --- Dağılım ---
+    final good = vals.where((v) => v >= 70).length;
+    final mid = vals.where((v) => v >= 40 && v < 70).length;
+    final bad = vals.where((v) => v < 40).length;
+    final total = vals.length;
+    int pct(int n) => total == 0 ? 0 : (n * 100 / total).round();
+
+    // --- En konforsuz zamanlar ---
+    final worst = <_Worst>[];
+    if (isDay) {
+      for (var i = 0; i < 24; i++) {
+        final s = hours[i]?.score;
+        if (s != null) worst.add(_Worst(sel.anchor, i, s));
+      }
+    } else {
+      for (var i = 0; i < count; i++) {
+        final date = addDays(sel.start, i);
+        _Worst? low;
+        final hs = store.hourly(date, demo: demo);
+        for (var h = 0; h < 24; h++) {
+          final s = hs[h]?.score;
+          if (s != null && (low == null || s < low.score)) low = _Worst(date, h, s);
+        }
+        if (low != null) worst.add(low);
+      }
+    }
+    worst.sort((a, b) => a.score.compareTo(b.score));
+    final worst3 = worst.take(3).toList();
+
+    // --- Metinler ---
+    String evaluation() {
+      if (avgScore == null) return 'Bu dönem için yeterli veri yok.';
+      final lvl = avgScore >= 70 ? 'iyi' : (avgScore >= 40 ? 'orta' : 'zorlayıcı');
+      var text = 'Bu dönemde genel olarak $lvl bir konfor seviyesi yakaladınız.';
+      if (isDay) {
+        HourStat? best;
+        for (final h in hours) {
+          final s = h?.score;
+          if (s != null && (best == null || s > (best.score ?? 0))) best = h;
+        }
+        if (best != null) text += ' En konforlu saatiniz ${hourLabel(best.hour)} civarı oldu.';
+      } else {
+        DayStat? best;
+        for (final d in days) {
+          final s = d.score;
+          if (s != null && (best == null || s > (best.score ?? 0))) best = d;
+        }
+        if (best != null) text += ' En konforlu gününüz ${dayMonthWeekday(best.date)} oldu.';
+      }
+      return text;
+    }
+
+    String tip() {
+      if (worst3.isEmpty) return 'Daha fazla veri biriktikçe kişisel öneriler burada görünecek.';
+      final h = worst3.first.hour;
+      if (h >= 11 && h <= 16) {
+        return 'Öğle saatlerinde konforunuz düşüyor. Hafif ve nefes alan kıyafet, güneş koruyucu ve bol su önerilir.';
+      }
+      if (h < 9) {
+        return 'Sabah saatlerinde konforunuz düşüyor. Katmanlı giyinmeniz ve ince bir ceket almanız önerilir.';
+      }
+      if (h >= 19) {
+        return 'Akşam saatlerinde konforunuz düşüyor. Yanınıza bir hırka veya ceket almanız önerilir.';
+      }
+      return 'Konforunuzun en düşük olduğu saatlerde giyiminizi hava koşullarına göre ayarlayın.';
+    }
+
+    String xLabel(int i) {
+      if (isDay) return hourLabel(i);
+      final d = addDays(sel.start, i);
+      if (sel.period == Period.week) return trDaysShort[d.weekday - 1];
+      return '${d.day}';
+    }
+
+    final maxX = ((isDay ? 24 : count) - 1).toDouble();
+    final interval = isDay ? 6.0 : (sel.period == Period.week ? 1.0 : 5.0);
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundWhite,
+      backgroundColor: p.background,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundWhite,
-        elevation: 0,
-        title: const Text(
+        title: Text(
           'Geçmiş Analizler',
-          style: TextStyle(
-            color: AppColors.textDark,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.textPrimary),
         ),
         centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.menu, color: AppColors.textDark),
-          onPressed: () {},
-        ),
         actions: [
           IconButton(
-            icon: const Icon(
-              Icons.calendar_month_outlined,
-              color: AppColors.textDark,
-            ),
-            onPressed: () {},
+            tooltip: 'Tarih seç',
+            icon: Icon(Icons.calendar_month_outlined, color: p.textPrimary),
+            onPressed: () => _pickDate(context, ref, sel),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
           children: [
-            // Üst Sekmeler
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade200,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                children: [
-                  _buildTabButton('Gün', 0),
-                  _buildTabButton('Hafta', 1),
-                  _buildTabButton('Ay', 2),
-                ],
-              ),
+            PeriodTabs(value: sel.period, onChanged: notifier.setPeriod),
+            const SizedBox(height: 16),
+            PeriodHeader(
+              sel: sel,
+              onPrev: () => notifier.shift(-1),
+              onNext: () => notifier.shift(1),
+              onPickDate: () => _pickDate(context, ref, sel),
             ),
-            const SizedBox(height: 24),
-
-            // Tarih Seçici
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.calendar_today,
-                      color: AppColors.primaryGreen,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '13 Mayıs – 19 Mayıs 2024',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                        Text(
-                          'Son 7 gün',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: const Icon(Icons.chevron_left, size: 20),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: const Icon(Icons.chevron_right, size: 20),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // Ortalama Konfor Skoru Kartı
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.grey.withOpacity(0.05),
-                    blurRadius: 10,
-                  ),
-                ],
+            if (anySim) ...[
+              const SizedBox(height: 12),
+              const InfoNote(
+                icon: Icons.science_outlined,
+                text:
+                    'Bu aralığın kayıt bulunmayan kısımları örnek (simülasyon) veriyle gösteriliyor. '
+                    'Uygulamayı kullandıkça gerçek kayıtlar bu verinin yerini alır.',
               ),
+            ],
+            const SizedBox(height: 16),
+
+            // Ortalama skor
+            AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Text(
+                    'Ortalama Konfor Skoru',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Row(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            'Ortalama Konfor Skoru ',
+                            avgScore == null ? '--' : '${avgScore.round()}',
                             style: TextStyle(
+                              fontSize: 40,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textDark,
+                              color: p.textPrimary,
                             ),
                           ),
-                          Icon(
-                            Icons.info_outline,
-                            size: 16,
-                            color: AppColors.textGrey,
-                          ),
+                          Text('/100', style: TextStyle(fontSize: 16, color: p.textSecondary)),
                         ],
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                      if (avgScore != null)
+                        Text(
+                          _label(avgScore).toLowerCase(),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: _color(avgScore),
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: Colors.green.shade50,
-                          borderRadius: BorderRadius.circular(8),
+                    ],
+                  ),
+                  if (diff != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: (diff >= 0 ? _good : _bad).withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${diff >= 0 ? '↑ +' : '↓ '}$diff  $compareText',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: diff >= 0 ? _good : _bad,
                         ),
-                        child: const Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TrendLineChart(
+                    spots: spots,
+                    color: _good,
+                    maxX: maxX,
+                    interval: interval,
+                    xLabel: xLabel,
+                    dots: !isDay,
+                    filled: true,
+                    height: 160,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Özet tablosu
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isDay
+                        ? 'Saatlere Göre Özet'
+                        : (sel.period == Period.week ? 'Günlere Göre Özet' : 'Haftalara Göre Özet'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _tableRow(p, 'Tarih', 'Skor', 'Durum', 'Sıcaklık', 'Adım', header: true),
+                  Divider(color: p.border, height: 12),
+                  if (rows.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text('Bu aralık için veri yok', style: TextStyle(color: p.textSecondary)),
+                    ),
+                  for (final r in rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: _tableRow(
+                        p,
+                        r.label,
+                        r.score == null ? '--' : '${r.score!.round()}/100',
+                        r.score == null ? '--' : _label(r.score!),
+                        r.temp == null ? '--' : '${r.temp!.toStringAsFixed(1)} °C',
+                        formatInt(r.steps),
+                        statusColor: r.score == null ? null : _color(r.score!),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Dağılım
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Konfor Skoru Dağılımı',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 120,
+                        height: 120,
+                        child: Stack(
+                          alignment: Alignment.center,
                           children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.arrow_upward,
-                                  color: Colors.green,
-                                  size: 12,
-                                ),
-                                Text(
-                                  ' 8%',
-                                  style: TextStyle(
-                                    color: Colors.green,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
+                            PieChart(
+                              PieChartData(
+                                sectionsSpace: 2,
+                                centerSpaceRadius: 34,
+                                sections: total == 0
+                                    ? [
+                                        PieChartSectionData(
+                                          value: 1,
+                                          color: p.border,
+                                          radius: 16,
+                                          showTitle: false,
+                                        ),
+                                      ]
+                                    : [
+                                        if (good > 0)
+                                          PieChartSectionData(
+                                            value: good.toDouble(),
+                                            color: _good,
+                                            radius: 16,
+                                            showTitle: false,
+                                          ),
+                                        if (mid > 0)
+                                          PieChartSectionData(
+                                            value: mid.toDouble(),
+                                            color: _mid,
+                                            radius: 16,
+                                            showTitle: false,
+                                          ),
+                                        if (bad > 0)
+                                          PieChartSectionData(
+                                            value: bad.toDouble(),
+                                            color: _bad,
+                                            radius: 16,
+                                            showTitle: false,
+                                          ),
+                                      ],
+                              ),
                             ),
                             Text(
-                              'Geçen haftaya göre',
+                              total == 0 ? '--' : '${pct(good)}%',
                               style: TextStyle(
-                                fontSize: 9,
-                                color: AppColors.textGrey,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: total == 0 ? p.textSecondary : _good,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      // Önceden '76' yazan yeri dinamik değişkenimizle değiştirdik:
-                      Text(
-                        '$averageScore',
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                      const Text(
-                        '/100  ',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        'İyi',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green.shade600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  // Çizgi Grafik Alanı
-                  SizedBox(
-                    height: 120,
-                    // Grafiğe Riverpod'dan aldığımız listeyi gönderiyoruz
-                    child: _buildAreaChart(weeklyScores),
-                  ),
-                  const SizedBox(height: 8),
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '13 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '14 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '15 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '16 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '17 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '18 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
-                        ),
-                      ),
-                      Text(
-                        '19 May',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textGrey,
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            _legend(p, _good, 'İyi (70-100)', pct(good)),
+                            const SizedBox(height: 10),
+                            _legend(p, _mid, 'Orta (40-70)', pct(mid)),
+                            const SizedBox(height: 10),
+                            _legend(p, _bad, 'Kötü (0-40)', pct(bad)),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 24),
-
-            // Günlere Göre Özet Listesi
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.grey.withOpacity(0.05),
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Günlere Göre Özet',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          'Tarih',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 1,
-                        child: Text(
-                          'Skor',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 1,
-                        child: Text(
-                          'Durum',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 1,
-                        child: Text(
-                          'Sıcaklık',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 1,
-                        child: Text(
-                          'Adım',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(),
-                  _buildSummaryRow(
-                    '13 Mayıs Pazartesi',
-                    '68/100',
-                    'Orta',
-                    Colors.orange,
-                    '36.4 °C',
-                    '4.320',
-                  ),
-                  _buildSummaryRow(
-                    '14 Mayıs Salı',
-                    '72/100',
-                    'İyi',
-                    Colors.green,
-                    '36.5 °C',
-                    '5.210',
-                  ),
-                  _buildSummaryRow(
-                    '15 Mayıs Çarşamba',
-                    '75/100',
-                    'İyi',
-                    Colors.green,
-                    '36.6 °C',
-                    '6.105',
-                  ),
-                  _buildSummaryRow(
-                    '16 Mayıs Perşembe',
-                    '80/100',
-                    'İyi',
-                    Colors.green,
-                    '36.7 °C',
-                    '7.845',
-                  ),
-                  _buildSummaryRow(
-                    '17 Mayıs Cuma',
-                    '78/100',
-                    'İyi',
-                    Colors.green,
-                    '36.6 °C',
-                    '6.532',
-                  ),
-                  _buildSummaryRow(
-                    '18 Mayıs Cumartesi',
-                    '82/100',
-                    'İyi',
-                    Colors.green,
-                    '36.5 °C',
-                    '8.312',
-                  ),
-                  _buildSummaryRow(
-                    '19 Mayıs Pazar',
-                    '71/100',
-                    'Orta',
-                    Colors.orange,
-                    '36.4 °C',
-                    '4.876',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Alt İkili Kart Grubu
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    height: 180,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.grey.withOpacity(0.05),
-                          blurRadius: 10,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Konfor Skoru Dağılımı',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                flex: 1,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    PieChart(
-                                      PieChartData(
-                                        sectionsSpace: 2,
-                                        centerSpaceRadius: 24,
-                                        sections: [
-                                          PieChartSectionData(
-                                            color: Colors.green,
-                                            value: 57,
-                                            title: '',
-                                            radius: 12,
-                                          ),
-                                          PieChartSectionData(
-                                            color: Colors.orange,
-                                            value: 29,
-                                            title: '',
-                                            radius: 12,
-                                          ),
-                                          PieChartSectionData(
-                                            color: Colors.red,
-                                            value: 14,
-                                            title: '',
-                                            radius: 12,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Text(
-                                      '57%',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: Colors.green,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                flex: 1,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _buildLegendItem(
-                                      Colors.green,
-                                      'İyi (70-100)',
-                                      '57%',
-                                    ),
-                                    const SizedBox(height: 4),
-                                    _buildLegendItem(
-                                      Colors.orange,
-                                      'Orta (40-70)',
-                                      '29%',
-                                    ),
-                                    const SizedBox(height: 4),
-                                    _buildLegendItem(
-                                      Colors.red,
-                                      'Kötü (0-40)',
-                                      '14%',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    height: 180,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.grey.withOpacity(0.05),
-                          blurRadius: 10,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'En Konforsuz Zamanlar',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        _buildUncomfortableTimeRow(
-                          '13 Mayıs Pazartesi',
-                          '09:00 - 11:00',
-                          '48',
-                        ),
-                        const Divider(height: 12),
-                        _buildUncomfortableTimeRow(
-                          '19 Mayıs Pazar',
-                          '14:00 - 16:00',
-                          '52',
-                        ),
-                        const Divider(height: 12),
-                        _buildUncomfortableTimeRow(
-                          '14 Mayıs Salı',
-                          '12:00 - 13:00',
-                          '55',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
             ),
             const SizedBox(height: 16),
 
-            // Alt Değerlendirme & Öneri Kartları
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.lightGreen.withOpacity(0.5),
-                      borderRadius: BorderRadius.circular(16),
+            // En konforsuz zamanlar
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'En Konforsuz Zamanlar',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
                     ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  const SizedBox(height: 12),
+                  if (worst3.isEmpty)
+                    Text('Bu aralık için veri yok', style: TextStyle(color: p.textSecondary)),
+                  for (var i = 0; i < worst3.length; i++) ...[
+                    if (i > 0) Divider(color: p.border, height: 20),
+                    Row(
                       children: [
-                        Icon(
-                          Icons.show_chart,
-                          color: AppColors.primaryGreen,
-                          size: 24,
-                        ),
-                        SizedBox(width: 8),
+                        const Icon(Icons.wb_sunny_outlined, color: _mid, size: 22),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Genel Değerlendirme',
+                                dayMonthWeekday(worst3[i].date),
                                 style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
                                 ),
                               ),
-                              SizedBox(height: 4),
                               Text(
-                                'Bu hafta genel olarak iyi bir konfor seviyesi yakaladınız. En konforlu gününüz 18 Mayıs Cumartesi oldu.',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.textDark,
-                                ),
+                                '${hourLabel(worst3[i].hour)} - ${worst3[i].hour + 1 == 24 ? '24:00' : hourLabel(worst3[i].hour + 1)}',
+                                style: TextStyle(fontSize: 12, color: p.textSecondary),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.lightGreen.withOpacity(0.5),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.lightbulb_outline,
-                          color: AppColors.primaryGreen,
-                          size: 24,
-                        ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Öneri',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('Skor', style: TextStyle(fontSize: 11, color: p.textSecondary)),
+                            Text(
+                              '${worst3[i].score.round()}',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: _color(worst3[i].score),
                               ),
-                              SizedBox(height: 4),
-                              Text(
-                                'Öğle saatlerinde UV ışınları arttığı için güneş koruyucu kullanmanız önerilir.',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.textDark,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                ],
+              ),
             ),
+            const SizedBox(height: 16),
+
+            // Genel değerlendirme ve öneri
+            AppCard(
+              color: p.primarySoft,
+              borderColor: p.primarySoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.trending_up, color: p.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Genel Değerlendirme',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    evaluation(),
+                    style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppCard(
+              color: p.primarySoft,
+              borderColor: p.primarySoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.lightbulb_outline, color: p.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Öneri',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    tip(),
+                    style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
           ],
         ),
       ),
-      // Geçmiş sayfasındaki Scaffold'un kapanışına doğru eklenecek:
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          // Her tıklamada 40 ile 100 arasında rastgele 7 yeni sayı üretiyoruz
-          final random = Random();
-          final randomScores = List.generate(
-            7,
-            (_) => 40.0 + random.nextInt(61),
-          );
-
-          // Yeni ürettiğimiz listeyi Riverpod'a gönderiyoruz
-          ref.read(weeklyScoresProvider.notifier).state = randomScores;
-        },
-        backgroundColor: AppColors.primaryGreen,
-        child: const Icon(Icons.shuffle, color: Colors.white),
-      ),
-    ); // <-- Scaffold kapanışı
+    );
   }
 
-  Widget _buildTabButton(String text, int index) {
-    bool isSelected = _selectedTabIndex == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _selectedTabIndex = index),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
+  Widget _tableRow(
+    AppPalette p,
+    String c1,
+    String c2,
+    String c3,
+    String c4,
+    String c5, {
+    bool header = false,
+    Color? statusColor,
+  }) {
+    final base = TextStyle(
+      fontSize: header ? 11 : 12,
+      color: header ? p.textSecondary : p.textPrimary,
+    );
+    Widget cell(String t, int flex, {TextStyle? style, TextAlign align = TextAlign.center}) => Expanded(
+          flex: flex,
           child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textGrey,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            ),
+            t,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: align,
+            style: style ?? base,
           ),
-        ),
-      ),
-    );
-  }
-
-  // Artık dışarıdan dinamik bir liste (scores) alıyor
-  Widget _buildAreaChart(List<double> scores) {
-    // Aldığımız listeyi FlSpot (grafik noktası) formatına dönüştürüyoruz
-    List<FlSpot> spots = [];
-    for (int i = 0; i < scores.length; i++) {
-      spots.add(FlSpot(i.toDouble(), scores[i]));
-    }
-
-    return LineChart(
-      LineChartData(
-        minY: 0,
-        maxY: 100,
-        gridData: const FlGridData(show: false),
-        titlesData: const FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        lineBarsData: [
-          LineChartBarData(
-            spots: spots, // Dinamik noktalarımızı buraya verdik
-            isCurved: false,
-            color: Colors.green.shade400,
-            barWidth: 2,
-            dotData: const FlDotData(show: true),
-            belowBarData: BarAreaData(
-              show: true,
-              color: Colors.green.shade400.withOpacity(0.2),
-            ),
-          ),
-        ],
-      ),
-      // FlChart'ın güzel bir animasyonla güncellenmesi için:
-      duration: const Duration(milliseconds: 250),
-    );
-  }
-
-  Widget _buildSummaryRow(
-    String date,
-    String score,
-    String status,
-    Color statusColor,
-    String temp,
-    String steps,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              date,
-              style: const TextStyle(fontSize: 11, color: AppColors.textDark),
-            ),
-          ),
-          Expanded(
-            flex: 1,
-            child: Text(
-              score,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-          ),
-          Expanded(
-            flex: 1,
-            child: Text(
-              status,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                color: statusColor,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 1,
-            child: Text(
-              temp,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-          Expanded(
-            flex: 1,
-            child: Text(
-              steps,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLegendItem(Color color, String label, String percentage) {
-    // Tüm satırı sığdırmak için FittedBox ile sarıyoruz
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 9, color: AppColors.textGrey),
-          ),
-          const SizedBox(
-            width: 8,
-          ), // Hata veren Spacer() yerine sabit SizedBox koyduk
-          Text(
-            percentage,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUncomfortableTimeRow(String day, String time, String score) {
+        );
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const Icon(Icons.wb_sunny_outlined, color: Colors.redAccent, size: 16),
+        cell(c1, 5, align: TextAlign.left),
+        cell(c2, 3, style: header ? base : base.copyWith(fontWeight: FontWeight.bold)),
+        cell(c3, 3, style: header ? base : base.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
+        cell(c4, 3),
+        cell(c5, 3),
+      ],
+    );
+  }
+
+  Widget _legend(AppPalette p, Color color, String label, int percent) {
+    return Row(
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 8),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                day,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                time,
-                style: const TextStyle(fontSize: 9, color: AppColors.textGrey),
-              ),
-            ],
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: p.textSecondary),
           ),
         ),
-        Column(
-          children: [
-            const Text(
-              'Skor',
-              style: TextStyle(fontSize: 8, color: AppColors.textGrey),
-            ),
-            Text(
-              score,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.redAccent,
-              ),
-            ),
-          ],
+        const SizedBox(width: 6),
+        Text(
+          '$percent%',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.textPrimary),
         ),
       ],
     );

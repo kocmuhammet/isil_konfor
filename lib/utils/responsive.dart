@@ -28,9 +28,7 @@ class AdaptiveGrid extends StatelessWidget {
           math.min(maxColumns, (constraints.maxWidth / minItemWidth).floor()),
         );
         // 4 kart 3 sütuna bölünürse son satır yetim kalır; 2 sütuna indir.
-        while (cols > 1 && children.length > cols && children.length % cols != 0) {
-          cols--;
-        }
+        if (cols == 3 && children.length == 4) cols = 2;
 
         final rows = <Widget>[];
         for (var i = 0; i < children.length; i += cols) {

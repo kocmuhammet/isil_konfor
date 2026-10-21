@@ -1,396 +1,496 @@
 import 'package:flutter/material.dart';
-import '../utils/constants.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class RecommendationsScreen extends StatelessWidget {
+import '../models/weather_model.dart';
+import '../providers/feedback_provider.dart';
+import '../providers/health_provider.dart';
+import '../providers/location_provider.dart';
+import '../providers/weather_provider.dart';
+import '../services/comfort_service.dart';
+import '../services/permission_flow.dart';
+import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
+import '../utils/responsive.dart';
+import '../widgets/common_widgets.dart';
+
+class RecommendationsScreen extends ConsumerWidget {
   const RecommendationsScreen({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundWhite,
-      appBar: AppBar(
-        backgroundColor: AppColors.backgroundWhite,
-        elevation: 0,
-        title: const Text(
-          'Yapay Zeka Önerisi',
-          style: TextStyle(
-            color: AppColors.textDark,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
+  Future<void> _refresh(WidgetRef ref) async {
+    ref.invalidate(positionProvider);
+    try {
+      await ref.read(weatherProvider.future);
+    } catch (_) {}
+  }
+
+  void _showInfo(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Öneri nasıl üretiliyor?'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '1) Etkin sıcaklık: Hava servisinin hissedilen sıcaklığı (nem ve rüzgar etkisini içerir) '
+            'kullanılır. Nabzınız yüksekse vücut ısı üretimi arttığı için etkin sıcaklık yükseltilir.\n\n'
+            '2) Konfor skoru: 22 °C ideal kabul edilir (ASHRAE 55 konfor bölgesi mantığı). '
+            'Etkin sıcaklık idealden uzaklaştıkça skor düşer; yüksek UV, kötü hava kalitesi ve yağış '
+            'ek puan kırar.\n\n'
+            '3) Kıyafet: Etkin sıcaklık aralığına göre katman ve aksesuar seçilir.\n\n'
+            'Not: Akıllı saat verileri şimdilik simülasyondur. Bu bir sağlık tavsiyesi değildir.',
+            style: TextStyle(height: 1.4),
           ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tamam')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final weatherAsync = ref.watch(weatherProvider);
+    final bio = ref.watch(biometricsProvider);
+    final weather = weatherAsync.valueOrNull ?? ref.watch(cachedWeatherProvider);
+
+    return Scaffold(
+      backgroundColor: p.background,
+      appBar: AppBar(
+        title: Text(
+          'Yapay Zeka Önerisi',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.textPrimary),
         ),
         centerTitle: true,
         actions: [
           IconButton(
-            icon: const Icon(Icons.info_outline, color: AppColors.textDark),
-            onPressed: () {},
+            tooltip: 'Öneri nasıl üretiliyor?',
+            icon: Icon(Icons.info_outline, color: p.textPrimary),
+            onPressed: () => _showInfo(context),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: RefreshIndicator(
+          color: p.primary,
+          onRefresh: () => _refresh(ref),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
+            children: [
+              if (weather == null && weatherAsync.hasError && !weatherAsync.isLoading)
+                _ErrorBox(
+                  message: friendlyError(weatherAsync.error),
+                  onRetry: () => _refresh(ref),
+                  onGrant: weatherAsync.error is LocationPermissionException
+                      ? () => requestLocationPermission(ref)
+                      : null,
+                )
+              else if (weather == null)
+                SizedBox(
+                  height: 240,
+                  child: Center(child: CircularProgressIndicator(color: p.primary)),
+                )
+              else
+                ..._buildContent(context, p, weather, ComfortService.evaluate(
+                  weather,
+                  heartRate: bio.heartRate,
+                  personalOffset: ref.watch(personalOffsetProvider),
+                )),
+              const SizedBox(height: 24),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildContent(
+    BuildContext context,
+    AppPalette p,
+    WeatherModel w,
+    ComfortAdvice a,
+  ) {
+    return [
+      // 1) Konfor durumu
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: a.color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: a.color.withOpacity(0.25)),
+        ),
+        child: Row(
           children: [
-            // Üst Skor Kartı
             Container(
-              padding: const EdgeInsets.all(20),
+              width: 84,
+              height: 84,
               decoration: BoxDecoration(
-                color: AppColors.lightGreen,
-                borderRadius: BorderRadius.circular(20),
+                shape: BoxShape.circle,
+                border: Border.all(color: a.color, width: 6),
               ),
-              child: Row(
+              child: Icon(a.icon, size: 46, color: a.color),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    height: 80,
-                    width: 80,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primaryGreen,
-                        width: 6,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.sentiment_very_satisfied,
-                      size: 50,
-                      color: AppColors.primaryGreen,
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Konfor Durumu',
-                              style: TextStyle(
-                                color: AppColors.textGrey,
-                                fontSize: 12,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryGreen.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Text(
-                                'Skor: 86/100',
-                                style: TextStyle(
-                                  color: AppColors.primaryGreen,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('Konfor Durumu', style: TextStyle(fontSize: 12, color: p.textSecondary)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: a.color.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                        const Text(
-                          'ideal',
-                          style: TextStyle(
-                            color: AppColors.primaryGreen,
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const Text(
-                          'Mevcut koşullar sizin için konforlu. Önerilen giyime devam edebilirsiniz.',
+                        child: Text(
+                          'Skor: ${a.score}/100',
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.textDark,
+                            fontWeight: FontWeight.bold,
+                            color: a.color,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Mevcut Çevresel Koşullar
-            const Text(
-              'Mevcut Çevresel Koşullar',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildEnvCard(
-                  'Sıcaklık',
-                  '24°C',
-                  Icons.thermostat,
-                  Colors.teal,
-                ),
-                _buildEnvCard('Nem', '%55', Icons.water_drop, Colors.blue),
-                _buildEnvCard('Rüzgar', '12 km/sa', Icons.air, Colors.purple),
-                _buildEnvCard(
-                  'UV İndeksi',
-                  '5 (Orta)',
-                  Icons.wb_sunny,
-                  Colors.orange,
-                ),
-                _buildEnvCard('Hava Kalitesi', 'İyi', Icons.eco, Colors.green),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // Giyim Önerisi
-            const Text(
-              'Giyim Önerisi',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      // HATAYI ÇÖZEN KISIM: Her birini Expanded içine aldık
-                      Expanded(
-                        child: _buildClothingItem(
-                          'İnce Mont',
-                          'assets/images/mont.jpg',
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildClothingItem(
-                          'Uzun Kollu Tişört',
-                          'assets/images/tisort.jpg',
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildClothingItem(
-                          'Uzun Pantolon',
-                          'assets/images/pantolon.jpg',
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildClothingItem(
-                          'Spor Ayakkabı',
-                          'assets/images/ayakkabi.jpg',
                         ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.lightGreen.withOpacity(0.5),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Neden Bu Öneri?',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                        SizedBox(height: 8),
-                        Icon(Icons.psychology, color: AppColors.primaryGreen),
-                        SizedBox(height: 8),
-                        Text(
-                          'Hava sıcaklığı, nem oranı, rüzgar hızı ve sağlık verilerinize göre vücut ısınızı dengeleyecek ideal giyim kombinini öneriyoruz.',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      a.level,
+                      style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: a.color),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // Risk Durumu
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.grey.withOpacity(0.05),
-                          blurRadius: 10,
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: const BoxDecoration(
-                            color: AppColors.primaryGreen,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.check,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Risk Seviyesi',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: AppColors.textGrey,
-                              ),
-                            ),
-                            Text(
-                              'Düşük',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGreen,
-                              ),
-                            ),
-                            Text(
-                              'Risk bulunmuyor.',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: AppColors.textDark,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    a.summary,
+                    style: TextStyle(fontSize: 12, color: p.textPrimary, height: 1.4),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.wb_sunny_outlined, color: Colors.orange),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Dikkat Edilmesi Gerekenler',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              SizedBox(height: 4),
-                              Text(
-                                'Öğle saatlerinde UV ışınları orta seviyededir. Güneş kremi kullanmanız önerilir.',
-                                style: TextStyle(fontSize: 9),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
       ),
+      const SizedBox(height: 24),
+
+      // 2) Mevcut çevresel koşullar
+      _sectionTitle('Mevcut Çevresel Koşullar', p),
+      const SizedBox(height: 12),
+      LayoutBuilder(
+        builder: (context, c) {
+          final cols = c.maxWidth >= 420 ? 5 : 3;
+          const gap = 8.0;
+          final itemW = (c.maxWidth - gap * (cols - 1)) / cols;
+          final items = <Widget>[
+            _EnvItem(Icons.thermostat, Colors.teal, 'Sıcaklık', '${w.temperature.round()}°C'),
+            _EnvItem(Icons.water_drop, Colors.blue, 'Nem', '%${w.humidity}'),
+            _EnvItem(Icons.air, Colors.purpleAccent, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/sa'),
+            _EnvItem(Icons.wb_sunny, Colors.orange, 'UV İndeksi', '${w.uvIndex.round()} (${w.uvLabel})'),
+            _EnvItem(Icons.eco, Colors.green, 'Hava Kalitesi', w.aqiLabel),
+          ];
+          return Wrap(
+            spacing: gap,
+            runSpacing: 16,
+            children: [for (final e in items) SizedBox(width: itemW, child: e)],
+          );
+        },
+      ),
+      const SizedBox(height: 24),
+
+      // 3) Giyim önerisi
+      _sectionTitle('Giyim Önerisi', p),
+      const SizedBox(height: 4),
+      Text(a.headline, style: TextStyle(fontSize: 13, color: p.textSecondary)),
+      const SizedBox(height: 12),
+      AdaptiveGrid(
+        minItemWidth: 72,
+        maxColumns: 4,
+        spacing: 8,
+        children: [for (final item in a.outfit) _OutfitTile(item: item)],
+      ),
+      const SizedBox(height: 16),
+      AppCard(
+        color: p.primarySoft,
+        borderColor: p.primarySoft,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.psychology_alt_outlined, color: p.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Neden Bu Öneri?',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              a.reason,
+              style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+
+      // 4) Risk ve dikkat edilecekler
+      _riskCard(p, a),
+      const SizedBox(height: 12),
+      _attentionCard(p, a),
+    ];
+  }
+
+  Widget _sectionTitle(String text, AppPalette p) => Text(
+        text,
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: p.textPrimary),
+      );
+
+  Widget _riskCard(AppPalette p, ComfortAdvice a) {
+    Color color;
+    IconData icon;
+    switch (a.risk) {
+      case RiskLevel.low:
+        color = const Color(0xFF2E7D32);
+        icon = Icons.check;
+        break;
+      case RiskLevel.medium:
+        color = const Color(0xFFEF6C00);
+        icon = Icons.priority_high;
+        break;
+      case RiskLevel.high:
+        color = const Color(0xFFC62828);
+        icon = Icons.warning_amber_rounded;
+        break;
+    }
+    return AppCard(
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: Icon(icon, color: Colors.white, size: 30),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Risk Seviyesi', style: TextStyle(fontSize: 12, color: p.textSecondary)),
+                Text(
+                  a.riskLabel,
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  a.riskMessage,
+                  style: TextStyle(fontSize: 12, color: p.textPrimary, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildEnvCard(String title, String value, IconData icon, Color color) {
+  Widget _attentionCard(AppPalette p, ComfortAdvice a) {
+    const orange = Color(0xFFEF6C00);
+    return AppCard(
+      color: orange.withOpacity(0.10),
+      borderColor: orange.withOpacity(0.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.wb_sunny_outlined, color: orange),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Dikkat Edilmesi Gerekenler',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (a.tips.isEmpty)
+            Text(
+              'Şu an için özel bir uyarı yok. İyi günler!',
+              style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+            )
+          else
+            for (final tip in a.tips)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('•  ', style: TextStyle(color: p.textPrimary)),
+                    Expanded(
+                      child: Text(
+                        tip,
+                        style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EnvItem extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+
+  const _EnvItem(this.icon, this.color, this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
     return Column(
       children: [
-        Icon(icon, color: color, size: 24),
-        const SizedBox(height: 8),
+        Icon(icon, color: color, size: 26),
+        const SizedBox(height: 6),
         Text(
-          title,
-          style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: p.textSecondary),
         ),
         const SizedBox(height: 2),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textDark,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Artık IconData yerine görselin dosya yolunu (String) alıyor
-  Widget _buildClothingItem(String name, String imagePath) {
-    return Column(
-      children: [
-        Container(
-          height: 60,
-          width: 60,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.grey.shade100,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          // Hata vermemesi için eğer görsel yoksa yerine ikon gösteren ufak bir kontrol ekledik
-          child: Image.asset(
-            imagePath,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) =>
-                const Icon(Icons.checkroom, color: AppColors.textGrey),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Icon(Icons.check_circle, color: AppColors.primaryGreen, size: 16),
-        const SizedBox(height: 4),
-        SizedBox(
-          width: 60,
+        FittedBox(
+          fit: BoxFit.scaleDown,
           child: Text(
-            name,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 9),
-            maxLines: 2,
+            value,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: p.textPrimary),
           ),
         ),
       ],
     );
   }
-} // RecommendationsScreen sınıfının kapanış parantezi (Bu çok önemli!)
+}
+
+class _OutfitTile extends StatelessWidget {
+  final OutfitItem item;
+
+  const _OutfitTile({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: item.asset != null
+                ? Image.asset(
+                    item.asset!,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) =>
+                        const Icon(Icons.checkroom, color: Colors.black45, size: 30),
+                  )
+                : Text(item.emoji ?? '•', style: const TextStyle(fontSize: 30)),
+          ),
+          const SizedBox(height: 6),
+          Icon(Icons.check_circle, color: p.primary, size: 18),
+          const SizedBox(height: 4),
+          Text(
+            item.label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: p.textPrimary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback? onGrant;
+
+  const _ErrorBox({required this.message, required this.onRetry, this.onGrant});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return AppCard(
+      color: Colors.red.withOpacity(0.10),
+      borderColor: Colors.red.withOpacity(0.35),
+      child: Column(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.red, size: 36),
+          const SizedBox(height: 8),
+          Text(
+            'Öneri için hava verisi alınamadı',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: p.textSecondary),
+          ),
+          if (onGrant != null)
+            ElevatedButton.icon(
+              onPressed: onGrant,
+              icon: const Icon(Icons.location_on_outlined),
+              label: const Text('Konum iznini ver'),
+            )
+          else
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Tekrar Dene'),
+            ),
+        ],
+      ),
+    );
+  }
+}

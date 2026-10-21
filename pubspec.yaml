@@ -32,6 +32,9 @@ dependencies:
     sdk: flutter
   
   flutter_riverpod: ^2.5.1
+
+  flutter_localizations:
+    sdk: flutter
   
   # Modern tipografi için
   google_fonts: ^6.1.0 
@@ -52,10 +55,13 @@ dependencies:
   cloud_firestore: ^6.10.0
   google_sign_in: ^6.2.1
   flutter_native_splash: ^2.4.8
-  intl: ^0.20.3
+  intl: 0.20.2
   shared_preferences: ^2.5.6
   permission_handler: ^13.0.2
   pedometer: ^4.2.0
+  flutter_local_notifications: 22.2.0
+  timezone: ^0.11.2
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:
@@ -120,10 +126,11 @@ flutter_launcher_icons:
   min_sdk_android: 21 # Android için minimum SDK
 
 flutter_native_splash:
-  color: "#4CAF50" # Tüm cihazlar için arka plan (İstersen ikisini de #4CAF50 yapabilirsin)
-  image: "assets/images/icon/ikon.jpg" # Başındaki '#' işaretini kaldırdık ve yolu düzelttik
-  
+  color: "#4CAF50"
+  image: "assets/images/icon/ikon.jpg"
   
   android_12:
     color: "#4CAF50"
-    image: "assets/images/icon/ikon.jpg"
+    image: "assets/images/icon/ikon.jpg" 
+  
+  

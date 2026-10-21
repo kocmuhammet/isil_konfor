@@ -43,6 +43,36 @@ class WeatherModel {
     );
   }
 
+  /// Çevrimdışı önbellek için.
+  Map<String, dynamic> toMap() => {
+        't': temperature,
+        'f': feelsLike,
+        'h': humidity,
+        'w': windSpeed,
+        'p': pressure,
+        'u': uvIndex,
+        'c': weatherCode,
+        'd': isDay,
+        'a': aqi,
+        'ts': updatedAt.millisecondsSinceEpoch,
+      };
+
+  factory WeatherModel.fromMap(Map<String, dynamic> m) {
+    double d(String k) => (m[k] as num?)?.toDouble() ?? 0;
+    return WeatherModel(
+      temperature: d('t'),
+      feelsLike: d('f'),
+      humidity: (m['h'] as num?)?.toInt() ?? 0,
+      windSpeed: d('w'),
+      pressure: d('p'),
+      uvIndex: d('u'),
+      weatherCode: (m['c'] as num?)?.toInt() ?? 0,
+      isDay: m['d'] as bool? ?? true,
+      aqi: (m['a'] as num?)?.toInt(),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch((m['ts'] as num?)?.toInt() ?? 0),
+    );
+  }
+
   bool get isRainy =>
       (weatherCode >= 51 && weatherCode <= 67) ||
       (weatherCode >= 80 && weatherCode <= 82) ||

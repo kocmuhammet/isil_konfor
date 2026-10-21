@@ -13,20 +13,49 @@ enum StepsStatus { starting, active, permissionDenied, unavailable }
 class StepsState {
   final int steps;
   final StepsStatus status;
+  // Tanılama alanları (Uygulama Ayarları > Adım sayar tanılama)
+  final int? rawCounter;
+  final int eventCount;
+  final DateTime? lastEvent;
+  final String? error;
 
-  const StepsState({required this.steps, required this.status});
+  const StepsState({
+    required this.steps,
+    required this.status,
+    this.rawCounter,
+    this.eventCount = 0,
+    this.lastEvent,
+    this.error,
+  });
 
-  StepsState copyWith({int? steps, StepsStatus? status}) =>
-      StepsState(steps: steps ?? this.steps, status: status ?? this.status);
+  StepsState copyWith({
+    int? steps,
+    StepsStatus? status,
+    int? rawCounter,
+    int? eventCount,
+    DateTime? lastEvent,
+    String? error,
+    bool clearError = false,
+  }) =>
+      StepsState(
+        steps: steps ?? this.steps,
+        status: status ?? this.status,
+        rawCounter: rawCounter ?? this.rawCounter,
+        eventCount: eventCount ?? this.eventCount,
+        lastEvent: lastEvent ?? this.lastEvent,
+        error: clearError ? null : (error ?? this.error),
+      );
 }
 
 /// Telefonun adım sayar sensöründen BUGÜNKÜ adımı hesaplar.
 /// Sensör, telefon açıldığından beri toplam adımı verir; biz gün içindeki
-/// farkı biriktirip SharedPreferences'ta saklarız (uygulama kapalıyken atılan
-/// adımlar da bir sonraki açılışta eklenir).
+/// farkı biriktirip saklarız (uygulama kapalıyken atılan adımlar da sonraki
+/// açılışta eklenir). Sayım ilk sensör olayından itibaren başlar.
+///
+/// İzin burada kendiliğinden İSTENMEZ; ilk açılış akışı / "izin ver" düğmesi
+/// [start] ile ister (aynı anda birden fazla izin penceresi çakışmasın diye).
 class StepsNotifier extends StateNotifier<StepsState> {
-  StepsNotifier(this._prefs)
-      : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
+  StepsNotifier(this._prefs) : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
     _init();
   }
 
@@ -47,7 +76,13 @@ class StepsNotifier extends StateNotifier<StepsState> {
     if (_prefs.getString(_kDay) == _dayKey(DateTime.now())) {
       state = state.copyWith(steps: _prefs.getInt(_kToday) ?? 0);
     }
-    await start();
+    final granted = (await _permission.status).isGranted;
+    if (!mounted) return;
+    if (granted) {
+      await _listen();
+    } else {
+      state = state.copyWith(status: StepsStatus.permissionDenied);
+    }
   }
 
   /// İzin ister ve sensörü dinlemeye başlar.
@@ -58,11 +93,19 @@ class StepsNotifier extends StateNotifier<StepsState> {
       state = state.copyWith(status: StepsStatus.permissionDenied);
       return;
     }
+    await _listen();
+  }
+
+  Future<void> _listen() async {
     await _sub?.cancel();
+    if (!mounted) return;
+    state = state.copyWith(status: StepsStatus.starting, clearError: true);
     _sub = Pedometer.stepCountStream.listen(
       _onStep,
-      onError: (Object _) {
-        if (mounted) state = state.copyWith(status: StepsStatus.unavailable);
+      onError: (Object e) {
+        if (mounted) {
+          state = state.copyWith(status: StepsStatus.unavailable, error: e.toString());
+        }
       },
     );
   }
@@ -94,7 +137,16 @@ class StepsNotifier extends StateNotifier<StepsState> {
     _prefs.setInt(_kToday, steps);
     _prefs.setInt(_kLastCounter, counter);
 
-    if (mounted) state = StepsState(steps: steps, status: StepsStatus.active);
+    if (mounted) {
+      state = state.copyWith(
+        steps: steps,
+        status: StepsStatus.active,
+        rawCounter: counter,
+        eventCount: state.eventCount + 1,
+        lastEvent: DateTime.now(),
+        clearError: true,
+      );
+    }
   }
 
   @override
