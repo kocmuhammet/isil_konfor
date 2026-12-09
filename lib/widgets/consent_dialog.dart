@@ -2,58 +2,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/settings_provider.dart';
-import '../screens/kvkk_screen.dart';
-import '../services/consent_service.dart';
 
-/// İlk açılışta gösterilen KVKK aydınlatma + açık rıza penceresi.
-Future<void> showConsentDialog(BuildContext context, WidgetRef ref) {
-  void decide(BuildContext ctx, bool granted) {
-    ref.read(consentProvider.notifier).set(granted);
-    ref.read(consentDecidedProvider.notifier).set(true);
-    ConsentService.saveRemote(granted);
-    Navigator.pop(ctx);
+Future<bool> showConsentDialog(BuildContext context, WidgetRef ref) async {
+  if (ref.read(consentProvider)) {
+    await Future<void>.microtask(() {
+      ref.read(consentDecidedProvider.notifier).set(true);
+    });
+    return true;
   }
 
-  return showDialog<void>(
+  final result = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
-      title: const Text('Verileriniz ve gizlilik'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Isıl Konfor; konumunuzu, adım sayınızı, nabız ve vücut ısınızı (şimdilik simülasyon) '
-              've konfor skorunuzu size özel öneri ve geçmiş analizi sunmak için işler.\n\n'
-              'Sağlık verileri özel nitelikli kişisel veridir. Geçmiş kayıtlarının cihazınızda '
-              'saklanması için açık rızanız gerekir. Rızayı dilediğiniz zaman Profil > Veri ve '
-              'Gizlilik bölümünden geri çekebilirsiniz.',
-              style: TextStyle(height: 1.4, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () => Navigator.push(
-                ctx,
-                MaterialPageRoute(builder: (_) => const KvkkScreen()),
-              ),
-              icon: const Icon(Icons.description_outlined),
-              label: const Text('Aydınlatma metnini oku'),
-            ),
-          ],
+      title: const Text('Veri Kullanımı ve Açık Rıza'),
+      content: const SingleChildScrollView(
+        child: Text(
+          'Isıl konfor ve giyim önerisi üretmek için konum/hava durumu verileriniz '
+          'ile (isteğe bağlı) Health Connect üzerinden aktarılan nabız, adım ve '
+          'aktivite verileriniz işlenir. Onaylıyor musunuz?',
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => decide(ctx, false),
-          child: const Text('Kabul etmiyorum'),
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Reddet'),
         ),
         ElevatedButton(
-          onPressed: () => decide(ctx, true),
-          child: const Text('Kabul ediyorum'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Onaylıyorum'),
         ),
       ],
     ),
   );
+
+  final accepted = result ?? false;
+  ref.read(consentProvider.notifier).set(accepted);
+  ref.read(consentDecidedProvider.notifier).set(true);
+  return accepted;
 }

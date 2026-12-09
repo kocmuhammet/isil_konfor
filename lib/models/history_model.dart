@@ -1,3 +1,30 @@
+enum Period {
+  day('Günlük', 1),
+  week('Haftalık', 7),
+  month('Aylık', 30);
+
+  final String label;
+  final int days;
+  const Period(this.label, this.days);
+}
+
+class PeriodSel {
+  final Period period;
+  final DateTime anchor;
+
+  const PeriodSel({required this.period, required this.anchor});
+
+  DateTime get start {
+    if (period == Period.day) return DateTime(anchor.year, anchor.month, anchor.day);
+    return DateTime(anchor.year, anchor.month, anchor.day - (period.days - 1));
+  }
+
+  PeriodSel copyWith({Period? period, DateTime? anchor}) => PeriodSel(
+        period: period ?? this.period,
+        anchor: anchor ?? this.anchor,
+      );
+}
+
 /// Bir saatlik ortalama ölçüm.
 class HourStat {
   final int hour;
@@ -7,6 +34,7 @@ class HourStat {
   final double temp; // vücut sıcaklığı
   final int steps;
   final bool simulated; // örnek (simülasyon) veri mi?
+  final String? voteLabel;
 
   const HourStat({
     required this.hour,
@@ -16,6 +44,7 @@ class HourStat {
     required this.temp,
     required this.steps,
     required this.simulated,
+    this.voteLabel,
   });
 }
 
@@ -30,6 +59,7 @@ class DayStat {
   final int steps;
   final double sleep; // saat (şimdilik simülasyon)
   final bool simulated;
+  final int feedbackCount;
 
   const DayStat({
     required this.date,
@@ -41,5 +71,6 @@ class DayStat {
     this.steps = 0,
     this.sleep = 0,
     this.simulated = false,
+    this.feedbackCount = 0,
   });
 }

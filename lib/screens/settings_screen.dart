@@ -1,25 +1,23 @@
-import 'dart:io' show Platform;
-
+// lib/screens/settings_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 
+import '../providers/health_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/steps_provider.dart';
-import '../utils/app_info.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 
-/// Uygulama Ayarları: tema, örnek veri, izinler, uygulama bilgisi.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
-    final mode = ref.watch(themeModeProvider);
+    final themeMode = ref.watch(themeModeProvider);
     final demo = ref.watch(demoDataProvider);
+    final offset = ref.watch(personalOffsetProvider);
 
     return Scaffold(
       backgroundColor: p.background,
@@ -32,224 +30,61 @@ class SettingsScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: ListView(
-          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
+          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 16),
           children: [
-            _title(p, 'Görünüm'),
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Tema', style: TextStyle(fontWeight: FontWeight.w600, color: p.textPrimary)),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<ThemeMode>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: ThemeMode.light, label: Text('Açık')),
-                        ButtonSegment(value: ThemeMode.dark, label: Text('Koyu')),
-                        ButtonSegment(value: ThemeMode.system, label: Text('Sistem')),
-                      ],
-                      selected: {mode},
-                      onSelectionChanged: (s) => ref.read(themeModeProvider.notifier).setMode(s.first),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sistem seçilirse uygulama telefonun karanlık mod ayarını izler.',
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            _title(p, 'Veri'),
-            AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                title: Text('Örnek veriyle doldur', style: TextStyle(color: p.textPrimary)),
-                subtitle: Text(
-                  'Kaydı olmayan geçmiş saat ve günler örnek (simülasyon) veriyle gösterilir. '
-                  'Kapatırsanız yalnızca gerçek kayıtlar görünür.',
-                  style: TextStyle(fontSize: 12, color: p.textSecondary),
-                ),
-                value: demo,
-                onChanged: (v) => ref.read(demoDataProvider.notifier).set(v),
-              ),
-            ),
-            const SizedBox(height: 20),
-            _title(p, 'İzinler'),
             AppCard(
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  _PermissionTile(
-                    icon: Icons.location_on_outlined,
-                    title: 'Konum',
-                    permission: Permission.locationWhenInUse,
+                  ListTile(
+                    leading: Icon(Icons.brightness_6_outlined, color: p.primary),
+                    title: const Text('Görünüm / Tema'),
+                    subtitle: Text(
+                      themeMode == ThemeMode.dark
+                          ? 'Koyu Tema'
+                          : themeMode == ThemeMode.light
+                              ? 'Açık Tema'
+                              : 'Sistem Varsayılanı',
+                    ),
+                    onTap: () => ref.read(themeModeProvider.notifier).cycle(),
                   ),
                   Divider(height: 1, color: p.border),
-                  _PermissionTile(
-                    icon: Icons.directions_walk,
-                    title: 'Fiziksel aktivite (adım sayar)',
-                    permission: Platform.isIOS ? Permission.sensors : Permission.activityRecognition,
-                  ),
-                  Divider(height: 1, color: p.border),
-                  _PermissionTile(
-                    icon: Icons.notifications_none,
-                    title: 'Bildirimler',
-                    permission: Permission.notification,
+                  SwitchListTile(
+                    title: const Text('Örnek Geçmiş Verisi'),
+                    subtitle: const Text('Kayıt bulunmayan gün/saatleri örnek verilerle doldur'),
+                    value: demo,
+                    onChanged: (v) => ref.read(demoDataProvider.notifier).set(v),
                   ),
                   Divider(height: 1, color: p.border),
                   ListTile(
-                    leading: Icon(Icons.bug_report_outlined, color: p.primary),
-                    title: Text('Adım sayar tanılama',
-                        style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    subtitle: Text('Adımlar gelmiyorsa sensör durumunu gösterir',
-                        style: TextStyle(color: p.textSecondary, fontSize: 12)),
-                    trailing: Icon(Icons.chevron_right, color: p.textSecondary),
-                    onTap: () => _showStepsDiagnostics(context, ref),
+                    leading: Icon(Icons.watch_outlined, color: p.primary),
+                    title: const Text('Health Connect & Adım Sayar Eşitle'),
+                    subtitle: const Text('Redmi Watch 5 Lite ve telefon sensörünü tazele'),
+                    onTap: () async {
+                      await ref.read(biometricsProvider.notifier).connectWatch();
+                      await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Sağlık ve adım kaynakları yenilendi.')),
+                      );
+                    },
+                  ),
+                  Divider(height: 1, color: p.border),
+                  ListTile(
+                    leading: Icon(Icons.thermostat_outlined, color: p.primary),
+                    title: const Text('Kişisel Konfor Ofseti'),
+                    subtitle: Text('${offset >= 0 ? '+' : ''}${offset.toStringAsFixed(2)} PMV'),
+                    trailing: TextButton(
+                      onPressed: () => ref.read(personalOffsetProvider.notifier).set(0.0),
+                      child: const Text('Sıfırla'),
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            _title(p, 'Uygulama'),
-            AppCard(
-              child: Column(
-                children: [
-                  _kv(p, 'Sürüm', AppInfo.version),
-                  Divider(height: 20, color: p.border),
-                  _kv(p, 'Hava verisi', 'Open-Meteo'),
-                  Divider(height: 20, color: p.border),
-                  _kv(p, 'Akıllı saat', 'Simülasyon'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
           ],
         ),
       ),
-    );
-  }
-
-  Future<void> _showStepsDiagnostics(BuildContext context, WidgetRef ref) async {
-    final permission = Platform.isIOS ? Permission.sensors : Permission.activityRecognition;
-    final status = await permission.status;
-    if (!context.mounted) return;
-    final s = ref.read(stepsProvider);
-
-    String ago(DateTime? t) {
-      if (t == null) return 'hiç olay gelmedi';
-      final sec = DateTime.now().difference(t).inSeconds;
-      return sec < 60 ? '$sec sn önce' : '${(sec / 60).floor()} dk önce';
-    }
-
-    final lines = <String>[
-      'İzin: ${status.name}',
-      'Durum: ${s.status.name}',
-      'Sensör olay sayısı: ${s.eventCount}',
-      'Son olay: ${ago(s.lastEvent)}',
-      'Ham sayaç: ${s.rawCounter ?? '-'}',
-      'Bugünkü adım: ${s.steps}',
-      if (s.error != null) 'Hata: ${s.error}',
-    ];
-
-    final hint = !status.isGranted
-        ? 'Fiziksel aktivite izni verilmemiş. "Yeniden başlat"a basıp izni verin ya da Ayarlar\'dan açın.'
-        : (s.eventCount == 0
-            ? 'İzin tamam ama sensörden olay gelmedi. Telefonu elinizde birkaç adım yürütüp tekrar bakın; '
-                'gelmiyorsa bu telefonda adım sensörü olmayabilir veya pil tasarrufu uygulamayı kısıtlıyor olabilir.'
-            : 'Sensör çalışıyor. Sayım, ilk olaydan sonra atılan adımlardan başlar.');
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Adım sayar tanılama'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final l in lines) Text(l, style: const TextStyle(fontSize: 13, height: 1.6)),
-              const SizedBox(height: 12),
-              Text(hint, style: const TextStyle(fontSize: 12.5, height: 1.4)),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(stepsProvider.notifier).requestAgain();
-            },
-            child: const Text('Yeniden başlat'),
-          ),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat')),
-        ],
-      ),
-    );
-  }
-
-  Widget _title(AppPalette p, String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8, left: 4),
-        child: Text(
-          text,
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: p.textSecondary),
-        ),
-      );
-
-  Widget _kv(AppPalette p, String k, String v) => Row(
-        children: [
-          Expanded(child: Text(k, style: TextStyle(color: p.textPrimary))),
-          Flexible(
-            child: Text(
-              v,
-              textAlign: TextAlign.right,
-              style: TextStyle(color: p.textSecondary),
-            ),
-          ),
-        ],
-      );
-}
-
-class _PermissionTile extends StatefulWidget {
-  final IconData icon;
-  final String title;
-  final Permission permission;
-
-  const _PermissionTile({required this.icon, required this.title, required this.permission});
-
-  @override
-  State<_PermissionTile> createState() => _PermissionTileState();
-}
-
-class _PermissionTileState extends State<_PermissionTile> {
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return FutureBuilder<PermissionStatus>(
-      future: widget.permission.status,
-      builder: (context, snap) {
-        final granted = snap.data?.isGranted ?? false;
-        final text = !snap.hasData
-            ? 'Kontrol ediliyor...'
-            : (granted ? 'Verildi' : 'Verilmedi - ayarlardan açabilirsiniz');
-        return ListTile(
-          leading: Icon(widget.icon, color: p.primary),
-          title: Text(widget.title, style: TextStyle(color: p.textPrimary, fontSize: 14)),
-          subtitle: Text(
-            text,
-            style: TextStyle(color: granted ? p.primary : p.textSecondary, fontSize: 12),
-          ),
-          trailing: Icon(Icons.chevron_right, color: p.textSecondary),
-          onTap: () async {
-            await openAppSettings();
-            if (mounted) setState(() {});
-          },
-        );
-      },
     );
   }
 }

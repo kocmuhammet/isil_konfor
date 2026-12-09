@@ -1,275 +1,309 @@
-import 'dart:convert';
-
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/feedback_provider.dart';
-import '../providers/history_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/consent_service.dart';
-import '../services/csv_export.dart';
-import '../utils/error_messages.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
-import 'kvkk_screen.dart';
-import 'welcome_screen.dart';
 
-/// Veri ve Gizlilik: aydınlatma metni, açık rıza, verileri görüntüleme / silme.
-class PrivacyScreen extends ConsumerWidget {
+class PrivacyScreen extends ConsumerStatefulWidget {
   const PrivacyScreen({super.key});
 
-  Future<bool?> _confirm(BuildContext context, String title, String text, {bool danger = false}) {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(text, style: const TextStyle(height: 1.4)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              danger ? 'Sil' : 'Onayla',
-              style: TextStyle(color: danger ? Colors.red : null),
-            ),
-          ),
-        ],
+  @override
+  ConsumerState<PrivacyScreen> createState() => _PrivacyScreenState();
+}
+
+class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
+  late bool _consentAccepted;
+
+  @override
+  void initState() {
+    super.initState();
+    _consentAccepted = ref.read(consentServiceProvider).hasAcceptedConsent;
+  }
+
+  Future<void> _onConsentChanged(bool value) async {
+    await ref.read(consentServiceProvider).setConsentAccepted(value);
+    ref.invalidate(consentProvider);
+    if (!mounted) return;
+    setState(() => _consentAccepted = value);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          value
+              ? 'Veri işleme açık rızanız onaylandı.'
+              : 'Veri işleme açık rızanız geri çekildi.',
+        ),
       ),
     );
   }
 
-  void _snack(BuildContext context, String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _showData(BuildContext context, WidgetRef ref) async {
-    final user = FirebaseAuth.instance.currentUser;
-    Map<String, dynamic>? profile;
-    if (user != null) {
-      try {
-        final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-        profile = doc.data();
-      } catch (_) {}
-    }
-    final data = {
-      'hesap': {
-        'uid': user?.uid,
-        'e-posta': user?.email,
-        'telefon': user?.phoneNumber,
-      },
-      'profil': profile,
-      'yerelGecmis': ref.read(historyStoreProvider).exportAll(),
-      'geriBildirimler': ref.read(feedbackStoreProvider).items.map((e) => e.toMap()).toList(),
-    };
-    final text = JsonEncoder.withIndent('  ', (o) => o.toString()).convert(data);
-
-    if (!context.mounted) return;
-    await showDialog<void>(
+  Future<void> _confirmAndClearLocalHistory() async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Verilerim'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              text,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-            ),
-          ),
+        title: const Text('Yerel Geçmiş Verileri Silinsin mi?'),
+        content: const Text(
+          'Cihazınızda saklanan konfor geri bildirimleri ve geçmiş ölçüm kayıtları temizlenecektir. Açık rıza tercihiniz korunur.',
         ),
         actions: [
           TextButton(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: text));
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (context.mounted) _snack(context, 'Veriler panoya kopyalandı.');
-            },
-            child: const Text('Panoya kopyala'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Vazgeç'),
           ),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Temizle'),
+          ),
         ],
       ),
     );
-  }
 
-  Future<void> _copyCsv(BuildContext context, WidgetRef ref) async {
-    final items = ref.read(feedbackStoreProvider).items;
-    if (items.isEmpty) {
-      _snack(context, 'Henüz geri bildirim kaydınız yok.');
-      return;
-    }
-    await Clipboard.setData(ClipboardData(text: feedbackToCsv(items)));
-    if (context.mounted) {
-      _snack(context, '${items.length} geri bildirim CSV olarak panoya kopyalandı.');
-    }
-  }
+    if (confirmed != true || !mounted) return;
 
-  Future<void> _clearLocal(BuildContext context, WidgetRef ref) async {
-    final ok = await _confirm(
-      context,
-      'Yerel geçmişi sil',
-      'Cihazdaki tüm konfor ve sağlık geçmişi ile geri bildirimleriniz silinecek. Bu işlem geri alınamaz.',
-      danger: true,
+    final prefs = ref.read(sharedPreferencesProvider);
+    final keysToRemove = prefs
+        .getKeys()
+        .where((k) => k != 'kvkk_health_consent_accepted_v1')
+        .toList();
+    for (final k in keysToRemove) {
+      await prefs.remove(k);
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Yerel geçmiş ve önbellek verileri temizlendi.')),
     );
-    if (ok != true) return;
-    await ref.read(historyStoreProvider).clear();
-    await ref.read(feedbackStoreProvider).clear();
-    ref.read(historyVersionProvider.notifier).state++;
-    ref.read(feedbackVersionProvider.notifier).state++;
-    if (context.mounted) _snack(context, 'Yerel geçmiş ve geri bildirimler silindi.');
-  }
-
-  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
-    final ok = await _confirm(
-      context,
-      'Hesabı sil',
-      'Hesabınız ve buluttaki profil verileriniz kalıcı olarak silinecek. Bu işlem geri alınamaz.',
-      danger: true,
-    );
-    if (ok != true) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).delete();
-      await ref.read(historyStoreProvider).clear();
-      await user.delete();
-      if (!context.mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-        (route) => false,
-      );
-    } on FirebaseAuthException catch (e) {
-      if (!context.mounted) return;
-      if (e.code == 'requires-recent-login') {
-        _snack(
-          context,
-          'Profil verileriniz silindi. Giriş hesabının silinmesi için çıkış yapıp yeniden '
-          'giriş yaptıktan hemen sonra tekrar deneyin.',
-        );
-      } else {
-        _snack(context, authErrorMessage(e));
-      }
-    } catch (e) {
-      if (context.mounted) _snack(context, 'Hesap silinemedi: ${friendlyError(e)}');
-    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final p = context.palette;
-    final consent = ref.watch(consentProvider);
 
     return Scaffold(
       backgroundColor: p.background,
       appBar: AppBar(
         title: Text(
-          'Veri ve Gizlilik',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.textPrimary),
+          'Veri ve Gizlilik (KVKK)',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: p.textPrimary,
+          ),
         ),
         centerTitle: true,
       ),
       body: SafeArea(
         child: ListView(
-          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: context.pagePadding,
+            vertical: 12,
+          ),
           children: [
+            const InfoNote(
+              icon: Icons.verified_user_outlined,
+              text:
+                  '6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) kapsamında verileriniz yalnızca kişiselleştirilmiş ısıl konfor analizi ve giyim önerisi üretmek amacıyla işlenir.',
+            ),
+            const SizedBox(height: 16),
             AppCard(
-              padding: EdgeInsets.zero,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ListTile(
-                    leading: Icon(Icons.description_outlined, color: p.primary),
-                    title: Text('KVKK Aydınlatma Metni', style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    trailing: Icon(Icons.chevron_right, color: p.textSecondary),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const KvkkScreen()),
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withOpacity(0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.shield_outlined,
+                          color: Colors.green,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Açık Rıza ve Veri İşleme İzni',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Divider(height: 1, color: p.border),
+                  const SizedBox(height: 8),
                   SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    secondary: Icon(Icons.verified_user_outlined, color: p.primary),
-                    title: Text('Açık rıza', style: TextStyle(color: p.textPrimary, fontSize: 14)),
+                    contentPadding: EdgeInsets.zero,
+                    value: _consentAccepted,
+                    activeColor: Colors.green,
+                    onChanged: _onConsentChanged,
+                    title: Text(
+                      'Sağlık, Aktivite ve Konfor Verisi İşleme Rızası',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
                     subtitle: Text(
-                      'Sağlık ve konfor geçmişimin cihazımda saklanmasına izin veriyorum.',
+                      _consentAccepted
+                          ? 'Onaylı: Konum, aktivite ve konfor geri bildirimleriniz kişiselleştirme için işleniyor.'
+                          : 'Kapalı: Rızanızı dilediğiniz zaman buradan tekrar verebilirsiniz.',
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
-                    value: consent,
-                    onChanged: (v) {
-                      ref.read(consentProvider.notifier).set(v);
-                      ref.read(consentDecidedProvider.notifier).set(true);
-                      ConsentService.saveRemote(v);
-                      _snack(
-                        context,
-                        v ? 'Rıza verildi. Geçmiş kaydı başladı.' : 'Rıza geri çekildi. Yeni kayıt yapılmayacak.',
-                      );
-                    },
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
             AppCard(
-              padding: EdgeInsets.zero,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ListTile(
-                    leading: Icon(Icons.data_object, color: p.primary),
-                    title: Text('Verilerimi görüntüle', style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    subtitle: Text(
-                      'Hesap, profil ve geçmiş kayıtlarınız (kopyalanabilir)',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  Text(
+                    '1. İşlenen Veri Kategorileri',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
                     ),
-                    onTap: () => _showData(context, ref),
                   ),
-                  Divider(height: 1, color: p.border),
-                  ListTile(
-                    leading: Icon(Icons.table_view_outlined, color: p.primary),
-                    title: Text('Geri bildirimleri CSV olarak kopyala',
-                        style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    subtitle: Text(
-                      'Model analizi için (notlar hariç tutulur)',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                    onTap: () => _copyCsv(context, ref),
+                  const SizedBox(height: 10),
+                  const _PrivacyItem(
+                    title: 'Profil ve Fiziksel Ölçümler:',
+                    body:
+                        'Yaş, cinsiyet, boy, kilo ve vücut kitle indeksi (BMI) bilgileri metabolik ısı üretimi hesabında kullanılır.',
                   ),
-                  Divider(height: 1, color: p.border),
-                  ListTile(
-                    leading: Icon(Icons.history_toggle_off, color: p.primary),
-                    title: Text('Yerel geçmişi sil', style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    subtitle: Text(
-                      'Cihazdaki konfor ve sağlık kayıtlarını siler',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                    onTap: () => _clearLocal(context, ref),
+                  const _PrivacyItem(
+                    title: 'Konum ve Çevresel Koşullar:',
+                    body:
+                        'Anlık GPS koordinatlarınız yalnızca yerel sıcaklık, nem, rüzgâr, UV indeksi ve hava kalitesi verilerini almak için sorgulanır.',
+                  ),
+                  const _PrivacyItem(
+                    title: 'Aktivite ve Biyometrik Veriler:',
+                    body:
+                        'Telefon adım sensörü verileri ile izin vermeniz halinde Google Health Connect üzerinden okunan adım, nabız ve kalori verileri işlenir.',
+                  ),
+                  const _PrivacyItem(
+                    title: 'Konfor Geri Bildirimleri:',
+                    body:
+                        'Uygulama içinde işaretlediğiniz termal his (üşüme / ideal / sıcaklık) kayıtları kişisel konfor profilinizi iyileştirmek için saklanır.',
+                    isLast: true,
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
             AppCard(
-              color: Colors.red.withOpacity(0.06),
-              borderColor: Colors.red.withOpacity(0.3),
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
-                title: const Text(
-                  'Hesabımı ve verilerimi sil',
-                  style: TextStyle(color: Colors.red, fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'Profil ve giriş hesabı kalıcı olarak silinir',
-                  style: TextStyle(fontSize: 12, color: p.textSecondary),
-                ),
-                onTap: () => _deleteAccount(context, ref),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '2. Veri Saklama, Güvenlik ve Paylaşım',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '• Günlük ölçüm ve tercihleriniz öncelikle cihazınızda yerel olarak saklanır; oturum açmanız durumunda hesap senkronizasyonu için şifreli bulut altyapısı kullanılır.\n'
+                    '• Kişisel ve biyometrik verileriniz reklam veya ticari amaçlarla üçüncü taraflara satılmaz ve paylaşılmaz.\n'
+                    '• Bu uygulama akademik araştırma ve geliştirme kapsamında tasarlanmış bir karar destek prototipidir; tıbbi tanı veya tedavi amacı taşımaz.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '3. KVKK Kapsamındaki Haklarınız',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'KVKK Madde 11 uyarınca verilerinizin işlenip işlenmediğini öğrenme, düzeltme, açık rızanızı geri çekme ve kayıtlarınızın silinmesini talep etme hakkına sahipsiniz.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _confirmAndClearLocalHistory,
+                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                      label: const Text(
+                        'Yerel Geçmiş Verilerini Temizle',
+                        style: TextStyle(color: Colors.redAccent),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.redAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivacyItem extends StatelessWidget {
+  final String title;
+  final String body;
+  final bool isLast;
+
+  const _PrivacyItem({
+    required this.title,
+    required this.body,
+    this.isLast = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
+      child: RichText(
+        text: TextSpan(
+          style: TextStyle(fontSize: 12.5, height: 1.45, color: p.textSecondary),
+          children: [
+            TextSpan(
+              text: '• $title ',
+              style: TextStyle(fontWeight: FontWeight.w600, color: p.textPrimary),
+            ),
+            TextSpan(text: body),
           ],
         ),
       ),

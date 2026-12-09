@@ -9,9 +9,9 @@ import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
-import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
+import '../providers/settings_provider.dart';
 
 class RecommendationsScreen extends ConsumerWidget {
   const RecommendationsScreen({super.key});
@@ -52,7 +52,7 @@ class RecommendationsScreen extends ConsumerWidget {
     final p = context.palette;
     final weatherAsync = ref.watch(weatherProvider);
     final bio = ref.watch(biometricsProvider);
-    final weather = weatherAsync.valueOrNull ?? ref.watch(cachedWeatherProvider);
+    final weather = weatherAsync.valueOrNull;
 
     return Scaffold(
       backgroundColor: p.background,
@@ -78,9 +78,9 @@ class RecommendationsScreen extends ConsumerWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
             children: [
-              if (weather == null && weatherAsync.hasError && !weatherAsync.isLoading)
+              if (weatherAsync.hasError && !weatherAsync.isLoading)
                 _ErrorBox(
-                  message: friendlyError(weatherAsync.error),
+                  message: weatherAsync.error.toString().replaceFirst('Exception: ', ''),
                   onRetry: () => _refresh(ref),
                   onGrant: weatherAsync.error is LocationPermissionException
                       ? () => requestLocationPermission(ref)

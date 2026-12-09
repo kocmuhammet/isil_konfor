@@ -2,12 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../utils/app_theme.dart';
 
-/// Sağlık ve çevresel veriler için tek tip kart. Açık/koyu temaya uyar,
-/// uzun metinlerde taşmaz (başlık 2 satıra iner, değer küçülür).
 class DataCard extends StatelessWidget {
   final String title;
   final String value;
-  final String unit;
+  final String? unit;
   final IconData icon;
   final Color iconColor;
   final VoidCallback? onTap;
@@ -16,7 +14,7 @@ class DataCard extends StatelessWidget {
     super.key,
     required this.title,
     required this.value,
-    this.unit = '',
+    this.unit,
     required this.icon,
     required this.iconColor,
     this.onTap,
@@ -35,58 +33,47 @@ class DataCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: iconColor, size: 22),
+              Row(
+                children: [
+                  Icon(icon, color: iconColor, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
-                    // Tek satır + gerekirse küçülür: kart yüksekliği hep aynı kalır, taşma olmaz.
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        style: TextStyle(fontSize: 11, color: p.textSecondary),
+                    Text(
+                      value,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: p.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            value,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          if (unit.isNotEmpty)
-                            Text(
-                              ' $unit',
-                              style: TextStyle(fontSize: 10, color: p.textSecondary),
-                            ),
-                        ],
+                    if (unit != null && unit!.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        unit!,
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

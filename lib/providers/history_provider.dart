@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/history_models.dart';
 import '../services/comfort_service.dart';
 import '../services/history_store.dart';
 import '../utils/tr_date.dart';
-import 'feedback_provider.dart';
 import 'health_provider.dart';
 import 'settings_provider.dart';
 import 'steps_provider.dart';
 import 'weather_provider.dart';
 
-enum Period { day, week, month }
+export '../models/history_models.dart' show Period, PeriodSel;
 
 extension PeriodX on Period {
   String get label {
@@ -24,38 +24,22 @@ extension PeriodX on Period {
         return 'Ay';
     }
   }
-
-  int get days {
-    switch (this) {
-      case Period.day:
-        return 1;
-      case Period.week:
-        return 7;
-      case Period.month:
-        return 30;
-    }
-  }
 }
 
-/// Seçili dönem: [anchor] günü dönemin SON günüdür (Hafta = anchor dahil son 7 gün).
-class PeriodSel {
-  final Period period;
-  final DateTime anchor;
-  const PeriodSel(this.period, this.anchor);
-
+extension PeriodSelX on PeriodSel {
   DateTime get start => addDays(anchor, -(period.days - 1));
   bool get isCurrent => !anchor.isBefore(dateOnly(DateTime.now()));
 }
 
 class PeriodNotifier extends StateNotifier<PeriodSel> {
-  PeriodNotifier(Period initial) : super(PeriodSel(initial, dateOnly(DateTime.now())));
+  PeriodNotifier(Period initial) : super(PeriodSel(period: initial, anchor: dateOnly(DateTime.now())));
 
-  void setPeriod(Period p) => state = PeriodSel(p, state.anchor);
+  void setPeriod(Period p) => state = PeriodSel(period: p, anchor: state.anchor);
 
   void setAnchor(DateTime d) {
     final today = dateOnly(DateTime.now());
     final a = dateOnly(d);
-    state = PeriodSel(state.period, a.isAfter(today) ? today : a);
+    state = PeriodSel(period: state.period, anchor: a.isAfter(today) ? today : a);
   }
 
   /// dir: -1 önceki dönem, +1 sonraki dönem
@@ -63,7 +47,7 @@ class PeriodNotifier extends StateNotifier<PeriodSel> {
     final today = dateOnly(DateTime.now());
     var a = addDays(state.anchor, dir * state.period.days);
     if (a.isAfter(today)) a = today;
-    state = PeriodSel(state.period, a);
+    state = PeriodSel(period: state.period, anchor: a);
   }
 }
 
@@ -72,8 +56,7 @@ final healthPeriodProvider =
 final historyPeriodProvider =
     StateNotifierProvider<PeriodNotifier, PeriodSel>((ref) => PeriodNotifier(Period.week));
 
-final historyStoreProvider =
-    Provider<HistoryStore>((ref) => HistoryStore(ref.watch(sharedPreferencesProvider)));
+final historyStoreProvider = Provider<HistoryStore>((ref) => HistoryStore());
 
 /// Yeni örnek eklenince artar; ekranlar bunu izleyip yenilenir.
 final historyVersionProvider = StateProvider<int>((ref) => 0);
@@ -107,11 +90,11 @@ class HistoryRecorder {
     }
 
     _ref.read(historyStoreProvider).addSample(
-          DateTime.now(),
-          hr: bio.heartRate,
-          hrv: bio.hrv,
-          temp: bio.bodyTemp,
-          stepsTotal: steps,
+          date: DateTime.now(),
+          hr: bio.heartRate.toDouble(),
+          hrv: bio.hrv.toDouble(),
+          temp: bio.bodyTemp.toDouble(),
+          steps: steps,
           score: score,
         );
     _ref.read(historyVersionProvider.notifier).state++;

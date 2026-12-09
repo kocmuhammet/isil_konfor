@@ -1,190 +1,123 @@
-import 'dart:convert';
 import 'dart:math';
-
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/history_models.dart';
 import '../utils/tr_date.dart';
 
-/// Konfor / sağlık geçmişini cihazda saklar.
-///
-/// Her ~30 sn'de bir örnek eklenir; saatlik ortalamalar tutulur.
-/// [demo] açıkken, kaydı olmayan GEÇMİŞ saatler deterministik örnek (simülasyon)
-/// veriyle doldurulur ve `simulated: true` işaretlenir; böylece ekranlar ilk
-/// günden dolu görünür, gerçek kayıt biriktikçe örnek veri yerini ona bırakır.
 class HistoryStore {
-  HistoryStore(this._prefs) {
-    _load();
-  }
+  final Map<DateTime, Map<int, HourStat>> _customHours = {};
 
-  final SharedPreferences _prefs;
-  static const String _key = 'history_v1';
-  Map<String, dynamic> _all = {};
-
-  static int _i(dynamic v) => (v as num?)?.toInt() ?? 0;
-  static double _d(dynamic v) => (v as num?)?.toDouble() ?? 0;
-
-  void _load() {
-    final raw = _prefs.getString(_key);
-    if (raw == null) return;
-    try {
-      _all = jsonDecode(raw) as Map<String, dynamic>;
-    } catch (_) {
-      _all = {};
-    }
-  }
-
-  Future<void> _save() async {
-    final limit = addDays(dateOnly(DateTime.now()), -120);
-    _all.removeWhere((k, v) {
-      final d = DateTime.tryParse(k);
-      return d != null && d.isBefore(limit);
-    });
-    await _prefs.setString(_key, jsonEncode(_all));
-  }
-
-  Future<void> clear() async {
-    _all = {};
-    await _prefs.remove(_key);
-  }
-
-  /// Veri dışa aktarma için ham kayıtlar.
-  Map<String, dynamic> exportAll() => _all;
-
-  bool get isEmpty => _all.isEmpty;
-
-  // ---------------------------------------------------------------
-  // Yazma
-  // ---------------------------------------------------------------
-  void addSample(
-    DateTime t, {
-    required int hr,
-    required int hrv,
-    required double temp,
-    required int stepsTotal,
+  void addSample({
+    DateTime? date,
+    int? hour,
     double? score,
+    double hr = 74,
+    double hrv = 58,
+    double temp = 36.6,
+    int steps = 450,
+    bool simulated = true,
+    String? voteLabel,
   }) {
-    final day = (_all[dayKey(t)] ??= <String, dynamic>{}) as Map<String, dynamic>;
-    final hours = (day['h'] ??= <String, dynamic>{}) as Map<String, dynamic>;
-    final h = (hours['${t.hour}'] ??= <String, dynamic>{}) as Map<String, dynamic>;
-
-    h['n'] = _i(h['n']) + 1;
-    h['hr'] = _d(h['hr']) + hr;
-    h['hrv'] = _d(h['hrv']) + hrv;
-    h['temp'] = _d(h['temp']) + temp;
-    if (score != null) {
-      h['sn'] = _i(h['sn']) + 1;
-      h['sc'] = _d(h['sc']) + score;
-    }
-
-    final prev = day['last'] as int?;
-    final delta = prev == null ? 0 : (stepsTotal >= prev ? stepsTotal - prev : stepsTotal);
-    day['last'] = stepsTotal;
-    day['steps'] = stepsTotal;
-    h['st'] = _i(h['st']) + delta;
-
-    _save();
-  }
-
-  // ---------------------------------------------------------------
-  // Okuma
-  // ---------------------------------------------------------------
-  List<HourStat?> hourly(DateTime day, {required bool demo}) {
-    final now = DateTime.now();
-    final d0 = dateOnly(day);
-    final isToday = sameDay(d0, now);
-    final isFutureDay = d0.isAfter(dateOnly(now));
-    final stored = _all[dayKey(d0)] as Map<String, dynamic>?;
-    final hours = stored?['h'] as Map<String, dynamic>?;
-
-    return List<HourStat?>.generate(24, (hour) {
-      final h = hours?['$hour'] as Map<String, dynamic>?;
-      final n = h == null ? 0 : _i(h['n']);
-      if (h != null && n > 0) {
-        final sn = _i(h['sn']);
-        return HourStat(
-          hour: hour,
-          score: sn > 0 ? _d(h['sc']) / sn : null,
-          hr: _d(h['hr']) / n,
-          hrv: _d(h['hrv']) / n,
-          temp: _d(h['temp']) / n,
-          steps: _i(h['st']),
-          simulated: false,
-        );
-      }
-      final future = isFutureDay || (isToday && hour > now.hour);
-      if (!demo || future) return null;
-      return _simulate(d0, hour);
-    });
-  }
-
-  DayStat dayStat(DateTime day, {required bool demo}) {
-    final d0 = dateOnly(day);
-    final list = hourly(d0, demo: demo).whereType<HourStat>().toList();
-    if (list.isEmpty) return DayStat(date: d0, hasData: false);
-
-    double avg(Iterable<double> v) => v.isEmpty ? 0 : v.reduce((a, b) => a + b) / v.length;
-    final scores = list.map((e) => e.score).whereType<double>();
-
-    final stored = _all[dayKey(d0)] as Map<String, dynamic>?;
-    final realTotal = stored == null ? 0 : _i(stored['steps']);
-    final sumSteps = list.fold<int>(0, (s, e) => s + e.steps);
-
-    return DayStat(
-      date: d0,
-      hasData: true,
-      score: scores.isEmpty ? null : avg(scores),
-      hr: avg(list.map((e) => e.hr)),
-      hrv: avg(list.map((e) => e.hrv)),
-      temp: avg(list.map((e) => e.temp)),
-      steps: realTotal > 0 ? realTotal : sumSteps,
-      sleep: _sleep(d0),
-      simulated: list.any((e) => e.simulated),
-    );
-  }
-
-  /// [end] dahil, geriye doğru [count] günlük özet (eskiden yeniye sıralı).
-  List<DayStat> days(DateTime end, int count, {required bool demo}) {
-    final e = dateOnly(end);
-    return List<DayStat>.generate(
-      count,
-      (i) => dayStat(addDays(e, -(count - 1 - i)), demo: demo),
-    );
-  }
-
-  // ---------------------------------------------------------------
-  // Örnek (simülasyon) veri: aynı gün/saat her zaman aynı değeri üretir.
-  // ---------------------------------------------------------------
-  HourStat _simulate(DateTime day, int hour) {
-    final dayRng = Random(day.year * 10000 + day.month * 100 + day.day);
-    final base = 60 + dayRng.nextInt(26).toDouble();
-    final rng = Random(day.year * 1000000 + day.month * 10000 + day.day * 100 + hour);
-
-    final warmDip = 14 * exp(-pow(hour - 14, 2) / 8);
-    final coolDip = 10 * exp(-pow(hour - 6, 2) / 6);
-    final score = (base - warmDip - coolDip + rng.nextDouble() * 6 - 3).clamp(25.0, 98.0).toDouble();
-
-    final active = hour >= 7 && hour <= 21;
-    final peak = (hour == 8 || hour == 13 || hour == 18) ? 2 : 1;
-    final steps = active ? (150 + rng.nextInt(550)) * peak : rng.nextInt(20);
-
-    final hr = (hour < 6 ? 58.0 : 66.0) + steps / 60 + rng.nextDouble() * 6;
-    final hrv = (62 - (hr - 60) * 0.6 + rng.nextDouble() * 6 - 3).clamp(20.0, 80.0).toDouble();
-    final temp = 36.5 + 0.3 * sin(pi * (hour - 10) / 12) + rng.nextDouble() * 0.1;
-
-    return HourStat(
-      hour: hour,
+    final day = dateOnly(date ?? DateTime.now());
+    final h = (hour ?? DateTime.now().hour).clamp(0, 23);
+    final dayMap = _customHours.putIfAbsent(day, () => {});
+    dayMap[h] = HourStat(
+      hour: h,
       score: score,
       hr: hr,
       hrv: hrv,
       temp: temp,
       steps: steps,
-      simulated: true,
+      simulated: simulated,
+      voteLabel: voteLabel,
     );
   }
 
-  double _sleep(DateTime day) {
-    final rng = Random(day.year * 10000 + day.month * 100 + day.day + 7);
-    return double.parse((5.8 + rng.nextDouble() * 2.4).toStringAsFixed(1));
+  Map<int, HourStat?> hourly(DateTime anchor, {bool demo = false}) {
+    final day = dateOnly(anchor);
+    final seed = day.year * 10000 + day.month * 100 + day.day;
+    final rng = Random(seed);
+    final nowHour = DateTime.now().hour;
+    final isToday = day == dateOnly(DateTime.now());
+    final maxHour = isToday ? nowHour : 23;
+    final overrides = _customHours[day];
+
+    final map = <int, HourStat?>{};
+    for (var h = 0; h < 24; h++) {
+      if (overrides != null && overrides.containsKey(h)) {
+        map[h] = overrides[h];
+        continue;
+      }
+      if (!demo && h > maxHour) {
+        map[h] = null;
+        continue;
+      }
+      final baseTemp = demo ? (36.4 + sin((h - 6) * pi / 12) * 0.4) : 0.0;
+      final hr = demo ? (68.0 + ((h * 3) % 18) + rng.nextInt(7)) : 0.0;
+      final hrv = demo ? (52.0 + ((h * 5) % 20) + rng.nextInt(8)) : 0.0;
+      final steps = demo ? (h >= 7 && h <= 22 ? 250 + rng.nextInt(900) : 0) : 0;
+      final score = demo ? (65.0 + rng.nextInt(28)) : null;
+
+      map[h] = HourStat(
+        hour: h,
+        score: score,
+        hr: double.parse(hr.toStringAsFixed(1)),
+        hrv: double.parse(hrv.toStringAsFixed(1)),
+        temp: double.parse(baseTemp.toStringAsFixed(1)),
+        steps: steps,
+        simulated: demo,
+        voteLabel: demo && h == 12 ? 'Tam kıvamında' : null,
+      );
+    }
+    return map;
+  }
+
+  DayStat dayStat(DateTime anchor, {bool demo = false}) {
+    final day = dateOnly(anchor);
+    final hours = hourly(day, demo: demo);
+    final entries = hours.values.whereType<HourStat>().toList();
+
+    if (entries.isEmpty) {
+      return DayStat(
+        date: day,
+        hasData: false,
+        score: null,
+        hr: 0,
+        hrv: 0,
+        temp: 0,
+        steps: 0,
+        sleep: 0,
+        simulated: demo,
+        feedbackCount: 0,
+      );
+    }
+
+    final totalSteps = entries.fold<int>(0, (sum, e) => sum + e.steps);
+    final scored = entries.where((e) => e.score != null).toList();
+    final double? avgScore = scored.isEmpty
+        ? null
+        : scored.fold<double>(0, (sum, e) => sum + e.score!) / scored.length;
+    final avgTemp = entries.fold<double>(0, (sum, e) => sum + e.temp) / entries.length;
+    final avgHr = entries.fold<double>(0, (sum, e) => sum + e.hr) / entries.length;
+    final avgHrv = entries.fold<double>(0, (sum, e) => sum + e.hrv) / entries.length;
+
+    return DayStat(
+      date: day,
+      hasData: true,
+      score: avgScore == null ? null : double.parse(avgScore.toStringAsFixed(1)),
+      hr: double.parse(avgHr.toStringAsFixed(1)),
+      hrv: double.parse(avgHrv.toStringAsFixed(1)),
+      temp: double.parse(avgTemp.toStringAsFixed(1)),
+      steps: totalSteps,
+      sleep: demo ? 7.2 : 0.0,
+      simulated: demo,
+      feedbackCount: entries.where((e) => e.voteLabel != null).length,
+    );
+  }
+
+  List<DayStat> days(DateTime anchor, int count, {bool demo = false}) {
+    final start = addDays(dateOnly(anchor), -(count - 1));
+    return [
+      for (var i = 0; i < count; i++) dayStat(addDays(start, i), demo: demo),
+    ];
   }
 }

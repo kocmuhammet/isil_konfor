@@ -1,42 +1,68 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/user_model.dart';
 
-final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
+final firestoreServiceProvider = Provider<FirestoreService>((ref) {
+  return FirestoreService(FirebaseFirestore.instance);
+});
 
 class FirestoreService {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirestoreService(this._db);
 
-  // 1. Kullanıcı ilk kez kayıt olduğunda veritabanında oluşturma
-  Future<void> createUserIfNotExists(UserModel user) async {
-    final doc = await _db.collection('users').doc(user.uid).get();
-    if (!doc.exists) {
-      await _db.collection('users').doc(user.uid).set(user.toMap(forCreate: true));
-    }
-  }
+  final FirebaseFirestore _db;
 
-  // 2. Kullanıcı verisini çekme
-  Future<UserModel?> getUser(String uid) async {
-    final doc = await _db.collection('users').doc(uid).get();
-    if (doc.exists && doc.data() != null) {
+CollectionReference<Map<String, dynamic>> get _users => _db.collection('users');
+
+  Stream<UserModel?> streamUser(String uid) {
+    return _users.doc(uid).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
       return UserModel.fromMap(doc.data()!);
+    });
+  }
+
+  Future<UserModel?> getUser(String uid) async {
+    final doc = await _users.doc(uid).get();
+    if (!doc.exists || doc.data() == null) return null;
+    return UserModel.fromMap(doc.data()!);
+  }
+
+  Future<void> createUserIfNotExists(UserModel user) async {
+    final ref = _users.doc(user.uid);
+    final snap = await ref.get();
+    if (!snap.exists) {
+      await ref.set({
+        ...user.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
     }
-    return null;
   }
 
-  // 3. Profil bilgilerini (boy, kilo vb.) güncelleme
   Future<void> updateUser(UserModel user) async {
-    await _db.collection('users').doc(user.uid).set(user.toMap(), SetOptions(merge: true));
+    await _users.doc(user.uid).set({
+      ...user.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
-  // 4. Tek tek alan güncelleme (ad, fotoğraf vb.)
   Future<void> updateFields(String uid, Map<String, dynamic> fields) async {
-    await _db.collection('users').doc(uid).set(fields, SetOptions(merge: true));
+    await _users.doc(uid).set({
+      ...fields,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
-  // 5. Profil fotoğrafını kaldırma
   Future<void> removePhoto(String uid) async {
-    await _db.collection('users').doc(uid).update({'photoBase64': FieldValue.delete()});
+    await _users.doc(uid).update({
+      'photoBase64': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> addComfortFeedback(Map<String, dynamic> payload) async {
+    await _db.collection('comfort_feedbacks').add({
+      ...payload,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 }

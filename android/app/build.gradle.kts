@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.example.isil_konfor"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -25,8 +25,8 @@ android {
 
     defaultConfig {
         applicationId = "com.example.isil_konfor"
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdk = 26 // Health Connect minimum API 26 gerektirir
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -42,7 +42,6 @@ flutter {
     source = "../.."
 }
 
-// coreLibraryDesugaring bağımlılığı en altta, Kotlin DSL formatında olmalıdır.
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

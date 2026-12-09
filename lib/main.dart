@@ -1,6 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,10 +37,6 @@ class IsilKonforApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Isıl Konfor',
       navigatorKey: appNavigatorKey,
-      // Tarih seçici, kopyala/yapıştır menüsü vb. sistem metinleri Türkçe olsun
-      locale: const Locale('tr', 'TR'),
-      supportedLocales: const [Locale('tr', 'TR')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

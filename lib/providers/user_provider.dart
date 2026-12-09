@@ -1,22 +1,16 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/user_model.dart';
-import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 
-/// Firestore'daki kullanıcı belgesini canlı dinler.
-final userStreamProvider = StreamProvider.autoDispose<UserModel?>((ref) {
-  final user = ref.watch(authStateProvider).value;
-  if (user == null) return const Stream.empty();
+final userStreamProvider = StreamProvider<UserModel?>((ref) {
+  final firestore = ref.watch(firestoreServiceProvider);
 
-  return FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .snapshots()
-      .map((doc) {
-    if (doc.exists && doc.data() != null) {
-      return UserModel.fromMap(doc.data()!);
+  return FirebaseAuth.instance.authStateChanges().asyncExpand((User? user) {
+    if (user == null) {
+      return Stream<UserModel?>.value(null);
     }
-    return null;
+    return firestore.streamUser(user.uid);
   });
 });

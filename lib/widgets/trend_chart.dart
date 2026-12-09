@@ -1,11 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../utils/app_theme.dart';
 
-/// Çizgi grafik (nabız, HRV, sıcaklık, konfor skoru). Veri yoksa not gösterir.
 class TrendLineChart extends StatelessWidget {
   final List<FlSpot> spots;
   final Color color;
@@ -14,9 +11,6 @@ class TrendLineChart extends StatelessWidget {
   final String Function(int index) xLabel;
   final bool dots;
   final bool filled;
-  final double height;
-  final double? fixedMinY;
-  final double? fixedMaxY;
 
   const TrendLineChart({
     super.key,
@@ -27,9 +21,6 @@ class TrendLineChart extends StatelessWidget {
     required this.xLabel,
     this.dots = false,
     this.filled = false,
-    this.height = 150,
-    this.fixedMinY,
-    this.fixedMaxY,
   });
 
   @override
@@ -37,50 +28,51 @@ class TrendLineChart extends StatelessWidget {
     final p = context.palette;
     if (spots.isEmpty) {
       return SizedBox(
-        height: height,
+        height: 150,
         child: Center(
-          child: Text(
-            'Bu aralık için veri yok',
-            style: TextStyle(color: p.textSecondary, fontSize: 12),
-          ),
+          child: Text('Veri bulunamadı', style: TextStyle(fontSize: 12, color: p.textSecondary)),
         ),
       );
     }
 
-    var minY = spots.map((s) => s.y).reduce(math.min);
-    var maxY = spots.map((s) => s.y).reduce(math.max);
-    var pad = (maxY - minY) * 0.25;
-    if (pad < 1) pad = 1;
-    minY = fixedMinY ?? minY - pad;
-    maxY = fixedMaxY ?? maxY + pad;
-
     return SizedBox(
-      height: height,
+      height: 160,
       child: LineChart(
         LineChartData(
           minX: 0,
-          maxX: maxX <= 0 ? 1 : maxX,
-          minY: minY,
-          maxY: maxY,
-          gridData: FlGridData(show: false),
-          borderData: FlBorderData(show: false),
+          maxX: maxX < 0 ? 0 : maxX,
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => FlLine(
+              color: p.border.withValues(alpha: 0.6),
+              strokeWidth: 1,
+            ),
+          ),
           titlesData: FlTitlesData(
-            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 36,
+                getTitlesWidget: (v, _) => Text(
+                  v.toInt().toString(),
+                  style: TextStyle(fontSize: 10, color: p.textSecondary),
+                ),
+              ),
+            ),
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 26,
-                interval: interval,
-                getTitlesWidget: (value, meta) {
-                  if (value != value.roundToDouble()) return const SizedBox.shrink();
-                  final i = value.toInt();
-                  if (i < 0 || i > maxX) return const SizedBox.shrink();
+                interval: interval <= 0 ? 1 : interval,
+                getTitlesWidget: (v, _) {
+                  final idx = v.round();
+                  if (idx < 0) return const SizedBox.shrink();
                   return Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      xLabel(i),
+                      xLabel(idx),
                       style: TextStyle(fontSize: 10, color: p.textSecondary),
                     ),
                   );
@@ -88,18 +80,17 @@ class TrendLineChart extends StatelessWidget {
               ),
             ),
           ),
+          borderData: FlBorderData(show: false),
           lineBarsData: [
             LineChartBarData(
               spots: spots,
               isCurved: true,
-              preventCurveOverShooting: true,
               color: color,
-              barWidth: 3,
-              isStrokeCapRound: true,
-              dotData: FlDotData(show: dots || spots.length == 1),
+              barWidth: 2.5,
+              dotData: FlDotData(show: dots),
               belowBarData: BarAreaData(
                 show: filled,
-                color: color.withOpacity(0.15),
+                color: color.withValues(alpha: 0.16),
               ),
             ),
           ],
@@ -109,14 +100,12 @@ class TrendLineChart extends StatelessWidget {
   }
 }
 
-/// Sütun grafik (adım / aktivite).
 class TrendBarChart extends StatelessWidget {
   final List<double> values;
   final Color color;
   final double interval;
   final String Function(int index) xLabel;
   final double barWidth;
-  final double height;
 
   const TrendBarChart({
     super.key,
@@ -125,51 +114,59 @@ class TrendBarChart extends StatelessWidget {
     required this.interval,
     required this.xLabel,
     this.barWidth = 10,
-    this.height = 150,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final maxV = values.isEmpty ? 0.0 : values.reduce(math.max);
-    if (maxV <= 0) {
+    final hasAny = values.any((v) => v > 0);
+    if (!hasAny) {
       return SizedBox(
-        height: height,
+        height: 150,
         child: Center(
-          child: Text(
-            'Bu aralık için veri yok',
-            style: TextStyle(color: p.textSecondary, fontSize: 12),
-          ),
+          child: Text('Aktivite verisi yok', style: TextStyle(fontSize: 12, color: p.textSecondary)),
         ),
       );
     }
 
     return SizedBox(
-      height: height,
+      height: 160,
       child: BarChart(
         BarChartData(
-          alignment: BarChartAlignment.spaceAround,
-          minY: 0,
-          maxY: maxV * 1.15,
-          gridData: FlGridData(show: false),
-          borderData: FlBorderData(show: false),
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => FlLine(
+              color: p.border.withValues(alpha: 0.6),
+              strokeWidth: 1,
+            ),
+          ),
           titlesData: FlTitlesData(
-            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 40,
+                getTitlesWidget: (v, _) => Text(
+                  v.toInt().toString(),
+                  style: TextStyle(fontSize: 10, color: p.textSecondary),
+                ),
+              ),
+            ),
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 26,
-                interval: interval,
-                getTitlesWidget: (value, meta) {
-                  if (value != value.roundToDouble()) return const SizedBox.shrink();
-                  final i = value.toInt();
-                  if (i < 0 || i >= values.length) return const SizedBox.shrink();
+                getTitlesWidget: (v, _) {
+                  final idx = v.toInt();
+                  final step = interval <= 0 ? 1 : interval.round();
+                  if (idx < 0 || idx >= values.length || idx % step != 0) {
+                    return const SizedBox.shrink();
+                  }
                   return Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      xLabel(i),
+                      xLabel(idx),
                       style: TextStyle(fontSize: 10, color: p.textSecondary),
                     ),
                   );
@@ -177,6 +174,7 @@ class TrendBarChart extends StatelessWidget {
               ),
             ),
           ),
+          borderData: FlBorderData(show: false),
           barGroups: [
             for (var i = 0; i < values.length; i++)
               BarChartGroupData(
@@ -186,7 +184,7 @@ class TrendBarChart extends StatelessWidget {
                     toY: values[i],
                     color: color,
                     width: barWidth,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
                   ),
                 ],
               ),

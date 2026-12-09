@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart'; // Rakam sınırlaması için eklendi
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../services/auth_service.dart';
-import '../widgets/auth_widgets.dart';
+import '../utils/constants.dart';
 import 'main_screen.dart';
 
 class PhoneLoginScreen extends ConsumerStatefulWidget {
@@ -16,137 +15,117 @@ class PhoneLoginScreen extends ConsumerStatefulWidget {
 class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _smsCodeController = TextEditingController();
-
+  
   bool _isLoading = false;
   bool _codeSent = false;
-  String _verificationId = '';
+  String _verificationId = ""; 
 
-  @override
-  void dispose() {
-    _phoneController.dispose();
-    _smsCodeController.dispose();
-    super.dispose();
-  }
+  void _sendSms() async {
+    final phoneInput = _phoneController.text.trim();
+    
+    // Sadece 10 haneli girildiğinden emin oluyoruz
+    if (phoneInput.length != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lütfen 10 haneli telefon numaranızı girin (Örn: 5551234567)'))
+      );
+      return;
+    }
 
-  void _snack(String text, {Color? color}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(text), backgroundColor: color),
+    // Firebase'e yollarken başına +90 ekliyoruz
+    final formattedPhone = '+90$phoneInput';
+
+    setState(() => _isLoading = true);
+    
+    await ref.read(authServiceProvider).verifyPhoneNumber(
+      phoneNumber: formattedPhone,
+      codeSent: (verificationId) {
+        setState(() {
+          _isLoading = false;
+          _codeSent = true;
+          _verificationId = verificationId;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SMS gönderildi!')));
+      },
+      failed: (error) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error), backgroundColor: Colors.red));
+      },
     );
   }
 
-  Future<void> _sendSms() async {
-    final phoneInput = _phoneController.text.trim();
-    // Sadece 10 haneli girildiğinden emin oluyoruz
-    if (phoneInput.length != 10) {
-      _snack('Lütfen 10 haneli telefon numaranızı girin (Örn: 5551234567)');
-      return;
-    }
-
+  void _verifyCode() async {
     setState(() => _isLoading = true);
-    await ref.read(authServiceProvider).verifyPhoneNumber(
-          phoneNumber: '+90$phoneInput',
-          codeSent: (verificationId) {
-            if (!mounted) return;
-            setState(() {
-              _isLoading = false;
-              _codeSent = true;
-              _verificationId = verificationId;
-            });
-            _snack('SMS gönderildi!');
-          },
-          failed: (error) {
-            if (!mounted) return;
-            setState(() => _isLoading = false);
-            _snack(error, color: Colors.red);
-          },
-        );
-  }
-
-  Future<void> _verifyCode() async {
-    if (_smsCodeController.text.trim().length != 6) {
-      _snack('6 haneli SMS kodunu girin.');
-      return;
-    }
-    setState(() => _isLoading = true);
+    
     final result = await ref.read(authServiceProvider).signInWithSmsCode(
-          verificationId: _verificationId,
-          smsCode: _smsCodeController.text.trim(),
-        );
-    if (!mounted) return;
+      verificationId: _verificationId,
+      smsCode: _smsCodeController.text.trim(),
+    );
+
     setState(() => _isLoading = false);
 
-    if (result == 'Başarılı') {
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const MainScreen()),
-        (route) => false,
-      );
+    if (result == "Başarılı") {
+      if (!mounted) return;
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const MainScreen()));
     } else {
-      _snack(result, color: Colors.red);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result), backgroundColor: Colors.red));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AuthScaffold(
-      title: 'Telefonla Giriş',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Center(child: AuthLogo(icon: Icons.phone_android)),
-          const SizedBox(height: 28),
-          if (!_codeSent) ...[
-            TextField(
-              controller: _phoneController,
-              keyboardType: TextInputType.phone,
-              maxLength: 10,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'Telefon Numaranız',
-                prefixText: '+90 ',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _isLoading ? null : _sendSms,
-              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
-              child: _isLoading
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('SMS Gönder', style: TextStyle(fontSize: 16)),
-            ),
-          ] else ...[
-            TextField(
-              controller: _smsCodeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: '6 Haneli SMS Kodu',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _isLoading ? null : _verifyCode,
-              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
-              child: _isLoading
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Kodu Doğrula', style: TextStyle(fontSize: 16)),
-            ),
-            TextButton(
-              onPressed: _isLoading
-                  ? null
-                  : () => setState(() {
-                        _codeSent = false;
-                        _smsCodeController.clear();
-                      }),
-              child: const Text('Numarayı değiştir'),
-            ),
-          ],
-          const SizedBox(height: 16),
-          const KvkkNotice(),
-        ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Telefonla Giriş', style: TextStyle(color: Colors.white)), backgroundColor: AppColors.primaryGreen, iconTheme: const IconThemeData(color: Colors.white)),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(height: 40),
+              const Icon(Icons.phone_android, size: 80, color: AppColors.primaryGreen),
+              const SizedBox(height: 32),
+              
+              if (!_codeSent) ...[
+                TextField(
+                  controller: _phoneController,
+                  decoration: const InputDecoration(
+                    labelText: 'Telefon Numaranız', 
+                    prefixText: '+90 ', // Kullanıcı yazarken kutunun başında sabit durur
+                    border: OutlineInputBorder()
+                  ),
+                  keyboardType: TextInputType.phone,
+                  maxLength: 10, // Sadece 10 rakam girilmesine izin verir
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly], // Sadece rakam klavyesini zorlar
+                ),
+                const SizedBox(height: 16), // maxLength altındaki sayaç boşluğunu dengelemek için
+                _isLoading
+                    ? const CircularProgressIndicator()
+                    : ElevatedButton(
+                        onPressed: _sendSms,
+                        style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+                        child: const Text('SMS Gönder', style: TextStyle(fontSize: 16)),
+                      ),
+              ] else ...[
+                TextField(
+                  controller: _smsCodeController,
+                  decoration: const InputDecoration(labelText: '6 Haneli SMS Kodu', border: OutlineInputBorder()),
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                ),
+                const SizedBox(height: 16),
+                _isLoading
+                    ? const CircularProgressIndicator()
+                    : ElevatedButton(
+                        onPressed: _verifyCode,
+                        style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+                        child: const Text('Kodu Doğrula', style: TextStyle(fontSize: 16)),
+                      ),
+              ]
+            ],
+          ),
+        ),
       ),
     );
   }

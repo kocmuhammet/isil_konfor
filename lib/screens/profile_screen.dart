@@ -7,13 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/user_model.dart';
+import '../providers/health_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/steps_provider.dart';
 import '../providers/user_provider.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_theme.dart';
-import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 import 'feedback_screen.dart';
@@ -258,7 +259,6 @@ class ProfileScreen extends ConsumerWidget {
                       onPressed: selected.isEmpty
                           ? null
                           : () {
-                              // Katalogdaki sırayı koru
                               final ordered = [
                                 for (final g in _allGoals)
                                   if (selected.contains(g.id)) g.id,
@@ -284,6 +284,7 @@ class ProfileScreen extends ConsumerWidget {
     final locationAsync = ref.watch(locationNameProvider);
     final userAsync = ref.watch(userStreamProvider);
     final goalIds = ref.watch(goalsProvider);
+    final bio = ref.watch(biometricsProvider);
 
     return Scaffold(
       backgroundColor: p.background,
@@ -296,7 +297,7 @@ class ProfileScreen extends ConsumerWidget {
       ),
       body: userAsync.when(
         loading: () => Center(child: CircularProgressIndicator(color: p.primary)),
-        error: (err, stack) => Center(child: Text(friendlyError(err))),
+        error: (err, stack) => Center(child: Text('Bir hata oluştu: $err')),
         data: (user) {
           if (user == null) {
             return Center(
@@ -448,6 +449,63 @@ class ProfileScreen extends ConsumerWidget {
                         Icons.speed,
                         'Vücut Kitle İndeksi (BMI)',
                         bmi == null ? 'Girilmedi' : '${bmi.toStringAsFixed(1)} ${_bmiStatus(bmi)}',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Giyilebilir Cihaz / Veri Kaynağı (Saatli & Saatsiz Hibrit Mod)
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.watch_outlined, color: p.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Akıllı Saat ve Veri Modu',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        bio.simulated
+                            ? 'Şu an saat bağlı değil; uygulama telefon adım sensörü ve konfor geri bildirimlerinle çalışır. Redmi Watch 5 Lite kullanıyorsan Mi Fitness > Health Connect üzerinden eşitleyebilirsin.'
+                            : 'Bağlı kaynak: ${bio.sourceLabel} · Son nabız: ${bio.heartRate} bpm.',
+                        style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final ok = await ref.read(biometricsProvider.notifier).connectWatch();
+                            await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? 'Health Connect izinleri güncellendi ve veriler eşitlendi.'
+                                      : 'Health Connect izni verilmedi veya güncel saat verisi bulunamadı.',
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.sync),
+                          label: Text(
+                            bio.simulated ? 'Saat Bağla (Health Connect İzni)' : 'Saat Verisini Eşitle',
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -659,7 +717,6 @@ class ProfileScreen extends ConsumerWidget {
     ImageSource source,
   ) async {
     try {
-      // Küçültülmüş JPEG (~20-40 KB) Firestore'da base64 olarak saklanır.
       final picked = await ImagePicker().pickImage(
         source: source,
         maxWidth: 400,
@@ -680,7 +737,7 @@ class ProfileScreen extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf yüklenemedi: ${friendlyError(e)}')),
+          SnackBar(content: Text('Fotoğraf yüklenemedi: $e')),
         );
       }
     }
@@ -713,7 +770,7 @@ class ProfileScreen extends ConsumerWidget {
       await ref.read(firestoreServiceProvider).updateFields(user.uid, {'name': newName});
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ad kaydedilemedi: ${friendlyError(e)}')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ad kaydedilemedi: $e')));
       }
     }
   }

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/history_models.dart';
-import '../providers/history_provider.dart';
+import '../providers/history_provider.dart' hide Period, PeriodSel;
 import '../providers/settings_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
@@ -65,10 +65,10 @@ class HistoryScreen extends ConsumerWidget {
     final isDay = sel.period == Period.day;
     final count = sel.period.days;
 
-    List<HourStat?> hours = [];
+    Map<int, HourStat?> hoursMap = const {};
     List<DayStat> days = [];
     if (isDay) {
-      hours = store.hourly(sel.anchor, demo: demo);
+      hoursMap = store.hourly(sel.anchor, demo: demo);
     } else {
       days = store.days(sel.anchor, count, demo: demo);
     }
@@ -79,7 +79,7 @@ class HistoryScreen extends ConsumerWidget {
     var anySim = false;
     if (isDay) {
       for (var i = 0; i < 24; i++) {
-        final h = hours[i];
+        final h = hoursMap[i];
         if (h == null) continue;
         if (h.simulated) anySim = true;
         final s = h.score;
@@ -106,19 +106,27 @@ class HistoryScreen extends ConsumerWidget {
     final prevAnchor = addDays(sel.anchor, -sel.period.days);
     double? prevAvg;
     if (isDay) {
-      prevAvg = _mean(store.hourly(prevAnchor, demo: demo).map((e) => e?.score).whereType<double>());
+      prevAvg = _mean(
+        store.hourly(prevAnchor, demo: demo).values.map((e) => e?.score).whereType<double>(),
+      );
     } else {
-      prevAvg = _mean(store.days(prevAnchor, count, demo: demo).map((e) => e.score).whereType<double>());
+      prevAvg = _mean(
+        store.days(prevAnchor, count, demo: demo).map((e) => e.score).whereType<double>(),
+      );
     }
     final diff = (avgScore != null && prevAvg != null) ? (avgScore - prevAvg).round() : null;
-    final compareText =
-        isDay ? 'Önceki güne göre' : (sel.period == Period.week ? 'Önceki haftaya göre' : 'Önceki aya göre');
+    final compareText = isDay
+        ? 'Önceki güne göre'
+        : (sel.period == Period.week ? 'Önceki haftaya göre' : 'Önceki aya göre');
 
     // --- Tablo satırları ---
     final rows = <_Row>[];
     if (isDay) {
       for (var b = 0; b < 6; b++) {
-        final slice = hours.sublist(b * 4, b * 4 + 4).whereType<HourStat>().toList();
+        final slice = [
+          for (var h = b * 4; h < b * 4 + 4; h++)
+            if (hoursMap[h] != null) hoursMap[h]!,
+        ];
         final end = (b + 1) * 4;
         rows.add(_Row(
           '${hourLabel(b * 4)} – ${end == 24 ? '24:00' : hourLabel(end)}',
@@ -156,7 +164,7 @@ class HistoryScreen extends ConsumerWidget {
     final worst = <_Worst>[];
     if (isDay) {
       for (var i = 0; i < 24; i++) {
-        final s = hours[i]?.score;
+        final s = hoursMap[i]?.score;
         if (s != null) worst.add(_Worst(sel.anchor, i, s));
       }
     } else {
@@ -181,8 +189,8 @@ class HistoryScreen extends ConsumerWidget {
       var text = 'Bu dönemde genel olarak $lvl bir konfor seviyesi yakaladınız.';
       if (isDay) {
         HourStat? best;
-        for (final h in hours) {
-          final s = h?.score;
+        for (final h in hoursMap.values.whereType<HourStat>()) {
+          final s = h.score;
           if (s != null && (best == null || s > (best.score ?? 0))) best = h;
         }
         if (best != null) text += ' En konforlu saatiniz ${hourLabel(best.hour)} civarı oldu.';
@@ -312,7 +320,7 @@ class HistoryScreen extends ConsumerWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: (diff >= 0 ? _good : _bad).withOpacity(0.14),
+                        color: (diff >= 0 ? _good : _bad).withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -334,7 +342,6 @@ class HistoryScreen extends ConsumerWidget {
                     xLabel: xLabel,
                     dots: !isDay,
                     filled: true,
-                    height: 160,
                   ),
                 ],
               ),

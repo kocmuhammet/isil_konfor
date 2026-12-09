@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:health/health.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,20 +48,18 @@ class StepsState {
       );
 }
 
-/// Telefonun adım sayar sensöründen BUGÜNKÜ adımı hesaplar.
-/// Sensör, telefon açıldığından beri toplam adımı verir; biz gün içindeki
-/// farkı biriktirip saklarız (uygulama kapalıyken atılan adımlar da sonraki
-/// açılışta eklenir). Sayım ilk sensör olayından itibaren başlar.
-///
-/// İzin burada kendiliğinden İSTENMEZ; ilk açılış akışı / "izin ver" düğmesi
-/// [start] ile ister (aynı anda birden fazla izin penceresi çakışmasın diye).
+/// Telefonun adım sayar sensöründen BUGÜNKÜ adımı hesaplar; Health Connect'teki
+/// saat adımları daha yüksekse bugünkü adımı otomatik günceller.
 class StepsNotifier extends StateNotifier<StepsState> {
-  StepsNotifier(this._prefs) : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
+  StepsNotifier(this._prefs)
+      : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
     _init();
   }
 
   final SharedPreferences _prefs;
+  final Health _health = Health();
   StreamSubscription<StepCount>? _sub;
+  Timer? _hcTimer;
 
   static const _kDay = 'steps_day';
   static const _kToday = 'steps_today';
@@ -83,6 +82,13 @@ class StepsNotifier extends StateNotifier<StepsState> {
     } else {
       state = state.copyWith(status: StepsStatus.permissionDenied);
     }
+
+    await syncWithHealthConnect();
+    _hcTimer?.cancel();
+    _hcTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => syncWithHealthConnect(),
+    );
   }
 
   /// İzin ister ve sensörü dinlemeye başlar.
@@ -104,7 +110,10 @@ class StepsNotifier extends StateNotifier<StepsState> {
       _onStep,
       onError: (Object e) {
         if (mounted) {
-          state = state.copyWith(status: StepsStatus.unavailable, error: e.toString());
+          state = state.copyWith(
+            status: StepsStatus.unavailable,
+            error: e.toString(),
+          );
         }
       },
     );
@@ -117,6 +126,46 @@ class StepsNotifier extends StateNotifier<StepsState> {
       return;
     }
     await start();
+  }
+
+  /// Bugün Health Connect'te biriken saat adımlarını kontrol edip mevcut adım sayısından fazlaysa günceller.
+  Future<void> syncWithHealthConnect() async {
+    try {
+      await _health.configure();
+      final types = [HealthDataType.STEPS];
+      final hasPerm = await _health.hasPermissions(types) ?? false;
+      if (!hasPerm || !mounted) return;
+
+      final now = DateTime.now();
+      final startOfDay = DateTime(now.year, now.month, now.day);
+      final totalFromHc =
+          await _health.getTotalStepsInInterval(startOfDay, now) ?? 0;
+      if (!mounted) return;
+
+      final todayKey = _dayKey(now);
+      if (_prefs.getString(_kDay) != todayKey) {
+        await _prefs.setString(_kDay, todayKey);
+        await _prefs.setInt(_kToday, 0);
+      }
+
+      final currentSaved = _prefs.getInt(_kToday) ?? state.steps;
+      if (totalFromHc > currentSaved) {
+        await _prefs.setInt(_kToday, totalFromHc);
+        state = state.copyWith(
+          steps: totalFromHc,
+          status: StepsStatus.active,
+          clearError: true,
+        );
+      } else if (totalFromHc > 0 && state.status != StepsStatus.active) {
+        state = state.copyWith(
+          steps: currentSaved,
+          status: StepsStatus.active,
+          clearError: true,
+        );
+      }
+    } catch (_) {
+      // Health Connect erişilemezse mevcut telefon pedometresi akışı devam eder.
+    }
   }
 
   void _onStep(StepCount event) {
@@ -152,6 +201,7 @@ class StepsNotifier extends StateNotifier<StepsState> {
   @override
   void dispose() {
     _sub?.cancel();
+    _hcTimer?.cancel();
     super.dispose();
   }
 }

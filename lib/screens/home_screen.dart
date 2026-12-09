@@ -11,10 +11,8 @@ import '../providers/steps_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
-import '../services/feedback_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
-import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/data_card.dart';
@@ -23,9 +21,11 @@ import 'feedback_screen.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  /// Konumu ve hava durumunu yeniden çeker.
+  /// Konumu, hava durumunu ve sağlık/adım kaynaklarını yeniler.
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(positionProvider);
+    await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+    await ref.read(biometricsProvider.notifier).refreshNow();
     try {
       await ref.read(weatherProvider.future);
     } catch (_) {
@@ -38,8 +38,8 @@ class HomeScreen extends ConsumerWidget {
     final name = fromProfile.isNotEmpty
         ? fromProfile
         : (FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '');
-    if (name.isEmpty) return 'Merhaba ';
-    return 'Merhaba ${name.split(' ').first} ';
+    if (name.isEmpty) return 'Merhaba 👋';
+    return 'Merhaba, ${name.split(' ').first} 👋';
   }
 
   String _formatSteps(int n) {
@@ -63,10 +63,7 @@ class HomeScreen extends ConsumerWidget {
     final profileName = ref.watch(userStreamProvider).valueOrNull?.name;
     final personalOffset = ref.watch(personalOffsetProvider);
 
-    final liveWeather = weatherAsync.valueOrNull;
-    final cachedWeather = ref.watch(cachedWeatherProvider);
-    final weather = liveWeather ?? cachedWeather; // canlı yoksa son kayıtlı veri
-    final isStale = liveWeather == null && cachedWeather != null;
+    final weather = weatherAsync.valueOrNull;
     final isLoading = weatherAsync.isLoading;
     final aqi = weather?.aqi;
 
@@ -89,17 +86,14 @@ class HomeScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              _greeting(profileName),
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                color: p.textPrimary,
-                              ),
+                          Text(
+                            _greeting(profileName),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: p.textPrimary,
                             ),
                           ),
                           Row(
@@ -124,7 +118,7 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: 20),
 
                 // Dış hava durumu kartı
-                if (weather == null && weatherAsync.hasError && !isLoading)
+                if (weatherAsync.hasError && !isLoading)
                   _buildErrorCard(
                     weatherAsync.error,
                     () => _refresh(ref),
@@ -136,31 +130,10 @@ class HomeScreen extends ConsumerWidget {
                 else if (weather == null)
                   SizedBox(
                     height: 180,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: p.primary),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Hava durumu alınıyor...',
-                            style: TextStyle(fontSize: 12, color: p.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: Center(child: CircularProgressIndicator(color: p.primary)),
                   )
                 else
-                  _buildWeatherCard(
-                    weather,
-                    isLoading,
-                    () => _refresh(ref),
-                    note: isStale
-                        ? (weatherAsync.hasError && !isLoading
-                            ? 'Güncel veri alınamadı, son kayıtlı veri gösteriliyor.'
-                            : 'Son kayıtlı veri gösteriliyor, güncelleniyor...')
-                        : null,
-                  ),
+                  _buildWeatherCard(weather, isLoading, () => _refresh(ref)),
                 const SizedBox(height: 24),
 
                 // Sağlık verileri
@@ -176,22 +149,51 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (bio.simulated)
-                      Container(
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: bio.simulated
+                          ? () async {
+                              final ok = await ref.read(biometricsProvider.notifier).connectWatch();
+                              await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Health Connect bağlandı; saat verileri kontrol edildi.'
+                                        : 'Saat verisi bulunamadı; telefon sensörü / simülasyon modu aktif.',
+                                  ),
+                                ),
+                              );
+                            }
+                          : () => ref.read(biometricsProvider.notifier).refreshNow(),
+                      child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: p.primarySoft,
+                          color: bio.simulated ? p.primarySoft : Colors.green.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: Text(
-                          'Saat: simülasyon',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: p.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              bio.simulated ? Icons.watch_outlined : Icons.check_circle_outline,
+                              size: 13,
+                              color: bio.simulated ? p.primary : Colors.green.shade700,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              bio.simulated ? 'Saat bağla / Telefon' : 'Redmi Watch 5 Lite',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: bio.simulated ? p.primary : Colors.green.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -207,7 +209,7 @@ class HomeScreen extends ConsumerWidget {
                     DataCard(
                       title: 'Vücut Sıcaklığı',
                       value: bio.bodyTemp.toStringAsFixed(1),
-                      unit: '°C',
+                      unit: '°C (tahmini)',
                       icon: Icons.device_thermostat,
                       iconColor: Colors.blueAccent,
                     ),
@@ -325,7 +327,7 @@ class HomeScreen extends ConsumerWidget {
         return DataCard(
           title: 'Adım Sayısı (bugün)',
           value: _formatSteps(s.steps),
-          unit: (s.status == StepsStatus.starting && s.steps == 0) ? 'sensör bekleniyor' : 'adım',
+          unit: s.status == StepsStatus.starting ? 'sensör bekleniyor' : 'adım',
           icon: Icons.directions_walk,
           iconColor: Colors.orange,
         );
@@ -341,12 +343,7 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeatherCard(
-    WeatherModel w,
-    bool isLoading,
-    VoidCallback onRefresh, {
-    String? note,
-  }) {
+  Widget _buildWeatherCard(WeatherModel w, bool isLoading, VoidCallback onRefresh) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -409,7 +406,7 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            note ?? 'Son güncelleme: ${_formatTime(w.updatedAt)}',
+            'Son güncelleme: ${_formatTime(w.updatedAt)}',
             style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11),
           ),
         ],
@@ -449,7 +446,7 @@ class HomeScreen extends ConsumerWidget {
     AppPalette p, {
     VoidCallback? onGrant,
   }) {
-    final message = friendlyError(error);
+    final message = (error ?? 'Bilinmeyen hata').toString().replaceFirst('Exception: ', '');
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
