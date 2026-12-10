@@ -6,33 +6,17 @@ import '../models/history_models.dart';
 import '../services/comfort_service.dart';
 import '../services/history_store.dart';
 import '../utils/tr_date.dart';
+import 'feedback_provider.dart';
 import 'health_provider.dart';
 import 'settings_provider.dart';
-import 'steps_provider.dart';
+import 'thermal_ml_provider.dart';
 import 'weather_provider.dart';
 
-export '../models/history_models.dart' show Period, PeriodSel;
-
-extension PeriodX on Period {
-  String get label {
-    switch (this) {
-      case Period.day:
-        return 'Gün';
-      case Period.week:
-        return 'Hafta';
-      case Period.month:
-        return 'Ay';
-    }
-  }
-}
-
-extension PeriodSelX on PeriodSel {
-  DateTime get start => addDays(anchor, -(period.days - 1));
-  bool get isCurrent => !anchor.isBefore(dateOnly(DateTime.now()));
-}
+export '../models/history_models.dart' show Period, PeriodDays, PeriodSel, PeriodSelX;
 
 class PeriodNotifier extends StateNotifier<PeriodSel> {
-  PeriodNotifier(Period initial) : super(PeriodSel(period: initial, anchor: dateOnly(DateTime.now())));
+  PeriodNotifier(Period initial)
+      : super(PeriodSel(period: initial, anchor: dateOnly(DateTime.now())));
 
   void setPeriod(Period p) => state = PeriodSel(period: p, anchor: state.anchor);
 
@@ -56,16 +40,18 @@ final healthPeriodProvider =
 final historyPeriodProvider =
     StateNotifierProvider<PeriodNotifier, PeriodSel>((ref) => PeriodNotifier(Period.week));
 
-final historyStoreProvider = Provider<HistoryStore>((ref) => HistoryStore());
+final historyStoreProvider = Provider<HistoryStore>(
+  (ref) => HistoryStore(ref.watch(sharedPreferencesProvider)),
+);
 
-/// Yeni örnek eklenince artar; ekranlar bunu izleyip yenilenir.
+/// Yeni gerçek örnek eklenince artar; ekranlar bunu izleyip yenilenir.
 final historyVersionProvider = StateProvider<int>((ref) => 0);
 
-/// Her ~30 sn'de bir nabız, adım ve konfor skorunu geçmişe kaydeder.
-/// Yalnızca KVKK açık rızası verildiyse kayıt yapar.
+/// Her ~30 sn'de bir akıllı saat bağlıysa gerçek nabız, stres, adım, kalori,
+/// uyku ve konfor skorunu geçmişe kaydeder.
 class HistoryRecorder {
   HistoryRecorder(this._ref) {
-    _first = Timer(const Duration(seconds: 8), _sample);
+    _first = Timer(const Duration(seconds: 6), _sample);
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => _sample());
   }
 
@@ -77,24 +63,36 @@ class HistoryRecorder {
     if (!_ref.read(consentProvider)) return;
 
     final bio = _ref.read(biometricsProvider);
-    final steps = _ref.read(stepsProvider).steps;
-    final weather = _ref.read(weatherProvider).valueOrNull;
+    if (!bio.connected) return;
 
+    final weather = _ref.read(weatherProvider).valueOrNull;
     double? score;
-    if (weather != null) {
+    if (weather != null && bio.heartRate > 0) {
+      final mlAdj = _ref.read(thermalMlProvider).predictAdjustment(
+            temperatureC: weather.temperature,
+            humidity: weather.humidity,
+            windSpeedMs: weather.windSpeed,
+            heartRate: bio.heartRate,
+            dailySteps: bio.steps,
+          );
       score = ComfortService.evaluate(
         weather,
         heartRate: bio.heartRate,
         personalOffset: _ref.read(personalOffsetProvider),
+        mlAdjustment: mlAdj,
       ).score.toDouble();
     }
 
     _ref.read(historyStoreProvider).addSample(
-          date: DateTime.now(),
-          hr: bio.heartRate.toDouble(),
-          hrv: bio.hrv.toDouble(),
-          temp: bio.bodyTemp.toDouble(),
-          steps: steps,
+          DateTime.now(),
+          hr: bio.heartRate,
+          stress: bio.stress,
+          hrv: bio.hrv,
+          temp: bio.bodyTemp,
+          stepsTotal: bio.steps,
+          caloriesTotal: bio.activeCalories,
+          activeMinutesTotal: bio.activeMinutes,
+          sleepHours: bio.sleepHours,
           score: score,
         );
     _ref.read(historyVersionProvider.notifier).state++;

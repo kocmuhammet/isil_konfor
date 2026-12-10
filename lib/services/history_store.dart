@@ -1,123 +1,201 @@
-import 'dart:math';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/history_models.dart';
 import '../utils/tr_date.dart';
 
+/// Konfor ve sağlık geçmişini cihazda saklar (120 gün).
+/// Yalnızca akıllı saat bağlıyken alınan gerçek ölçümleri kaydeder;
+/// hiçbir koşulda sahte veya simülasyon veri üretmez.
 class HistoryStore {
-  final Map<DateTime, Map<int, HourStat>> _customHours = {};
+  HistoryStore(this._prefs) {
+    _load();
+  }
 
-  void addSample({
-    DateTime? date,
-    int? hour,
+  final SharedPreferences _prefs;
+  static const String _key = 'history_v2';
+  Map<String, dynamic> _all = {};
+
+  static int _i(dynamic v) => (v as num?)?.toInt() ?? 0;
+  static double _d(dynamic v) => (v as num?)?.toDouble() ?? 0;
+
+  void _load() {
+    if (_prefs.containsKey('history_v1')) {
+      _prefs.remove('history_v1');
+    }
+    final raw = _prefs.getString(_key);
+    if (raw == null) return;
+    try {
+      _all = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      _all = {};
+    }
+  }
+
+  Future<void> _save() async {
+    final limit = addDays(dateOnly(DateTime.now()), -120);
+    _all.removeWhere((k, v) {
+      final d = DateTime.tryParse(k);
+      return d != null && d.isBefore(limit);
+    });
+    await _prefs.setString(_key, jsonEncode(_all));
+  }
+
+  Future<void> clear() async {
+    _all = {};
+    await _prefs.remove(_key);
+  }
+
+  Map<String, dynamic> exportAll() => _all;
+
+  bool get isEmpty => _all.isEmpty;
+
+  void addSample(
+    DateTime t, {
+    required int hr,
+    int stress = 0,
+    int hrv = 0,
+    required double temp,
+    required int stepsTotal,
+    double caloriesTotal = 0,
+    int activeMinutesTotal = 0,
+    double sleepHours = 0,
     double? score,
-    double hr = 74,
-    double hrv = 58,
-    double temp = 36.6,
-    int steps = 450,
-    bool simulated = true,
     String? voteLabel,
   }) {
-    final day = dateOnly(date ?? DateTime.now());
-    final h = (hour ?? DateTime.now().hour).clamp(0, 23);
-    final dayMap = _customHours.putIfAbsent(day, () => {});
-    dayMap[h] = HourStat(
-      hour: h,
-      score: score,
-      hr: hr,
-      hrv: hrv,
-      temp: temp,
-      steps: steps,
-      simulated: simulated,
-      voteLabel: voteLabel,
-    );
-  }
-
-  Map<int, HourStat?> hourly(DateTime anchor, {bool demo = false}) {
-    final day = dateOnly(anchor);
-    final seed = day.year * 10000 + day.month * 100 + day.day;
-    final rng = Random(seed);
-    final nowHour = DateTime.now().hour;
-    final isToday = day == dateOnly(DateTime.now());
-    final maxHour = isToday ? nowHour : 23;
-    final overrides = _customHours[day];
-
-    final map = <int, HourStat?>{};
-    for (var h = 0; h < 24; h++) {
-      if (overrides != null && overrides.containsKey(h)) {
-        map[h] = overrides[h];
-        continue;
-      }
-      if (!demo && h > maxHour) {
-        map[h] = null;
-        continue;
-      }
-      final baseTemp = demo ? (36.4 + sin((h - 6) * pi / 12) * 0.4) : 0.0;
-      final hr = demo ? (68.0 + ((h * 3) % 18) + rng.nextInt(7)) : 0.0;
-      final hrv = demo ? (52.0 + ((h * 5) % 20) + rng.nextInt(8)) : 0.0;
-      final steps = demo ? (h >= 7 && h <= 22 ? 250 + rng.nextInt(900) : 0) : 0;
-      final score = demo ? (65.0 + rng.nextInt(28)) : null;
-
-      map[h] = HourStat(
-        hour: h,
-        score: score,
-        hr: double.parse(hr.toStringAsFixed(1)),
-        hrv: double.parse(hrv.toStringAsFixed(1)),
-        temp: double.parse(baseTemp.toStringAsFixed(1)),
-        steps: steps,
-        simulated: demo,
-        voteLabel: demo && h == 12 ? 'Tam kıvamında' : null,
-      );
-    }
-    return map;
-  }
-
-  DayStat dayStat(DateTime anchor, {bool demo = false}) {
-    final day = dateOnly(anchor);
-    final hours = hourly(day, demo: demo);
-    final entries = hours.values.whereType<HourStat>().toList();
-
-    if (entries.isEmpty) {
-      return DayStat(
-        date: day,
-        hasData: false,
-        score: null,
-        hr: 0,
-        hrv: 0,
-        temp: 0,
-        steps: 0,
-        sleep: 0,
-        simulated: demo,
-        feedbackCount: 0,
-      );
+    if (hr <= 0 &&
+        stepsTotal <= 0 &&
+        caloriesTotal <= 0 &&
+        sleepHours <= 0 &&
+        voteLabel == null) {
+      return;
     }
 
-    final totalSteps = entries.fold<int>(0, (sum, e) => sum + e.steps);
-    final scored = entries.where((e) => e.score != null).toList();
-    final double? avgScore = scored.isEmpty
-        ? null
-        : scored.fold<double>(0, (sum, e) => sum + e.score!) / scored.length;
-    final avgTemp = entries.fold<double>(0, (sum, e) => sum + e.temp) / entries.length;
-    final avgHr = entries.fold<double>(0, (sum, e) => sum + e.hr) / entries.length;
-    final avgHrv = entries.fold<double>(0, (sum, e) => sum + e.hrv) / entries.length;
+    final day = (_all[dayKey(t)] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    final hours = (day['h'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    final h = (hours['${t.hour}'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+    if (hr > 0) {
+      h['n'] = _i(h['n']) + 1;
+      h['hr'] = _d(h['hr']) + hr;
+      if (stress > 0) {
+        h['strn'] = _i(h['strn']) + 1;
+        h['str'] = _d(h['str']) + stress;
+      }
+      if (hrv > 0) {
+        h['hrvn'] = _i(h['hrvn']) + 1;
+        h['hrv'] = _d(h['hrv']) + hrv;
+      }
+      h['temp'] = _d(h['temp']) + temp;
+    }
+
+    if (score != null) {
+      h['sn'] = _i(h['sn']) + 1;
+      h['sc'] = _d(h['sc']) + score;
+    }
+    if (voteLabel != null) {
+      h['vl'] = voteLabel;
+    }
+
+    final prevSteps = day['last'] as int?;
+    final deltaSteps =
+        prevSteps == null ? 0 : (stepsTotal >= prevSteps ? stepsTotal - prevSteps : stepsTotal);
+    day['last'] = stepsTotal;
+    if (stepsTotal > 0) {
+      day['steps'] = stepsTotal;
+    }
+    h['st'] = _i(h['st']) + deltaSteps;
+
+    if (caloriesTotal > 0) {
+      day['cal'] = caloriesTotal;
+    }
+    if (activeMinutesTotal > 0) {
+      day['act'] = activeMinutesTotal;
+    }
+    if (sleepHours > 0) {
+      day['slp'] = sleepHours;
+    }
+
+    _save();
+  }
+
+  List<HourStat?> hourly(DateTime day, {bool demo = false}) {
+    final d0 = dateOnly(day);
+    final stored = _all[dayKey(d0)] as Map<String, dynamic>?;
+    final hours = stored?['h'] as Map<String, dynamic>?;
+
+    return List<HourStat?>.generate(24, (hour) {
+      final h = hours?['$hour'] as Map<String, dynamic>?;
+      if (h == null) return null;
+
+      final n = _i(h['n']);
+      final strN = _i(h['strn']);
+      final hrvN = _i(h['hrvn']);
+      final sn = _i(h['sn']);
+      final st = _i(h['st']);
+      if (n == 0 && sn == 0 && st == 0) return null;
+
+      return HourStat(
+        hour: hour,
+        score: sn > 0 ? _d(h['sc']) / sn : null,
+        hr: n > 0 ? _d(h['hr']) / n : 0,
+        stress: strN > 0 ? _d(h['str']) / strN : 0,
+        hrv: hrvN > 0 ? _d(h['hrv']) / hrvN : 0,
+        temp: n > 0 ? _d(h['temp']) / n : 0,
+        steps: st,
+        calories: _d(h['cal']),
+        activeMinutes: _i(h['act']),
+        simulated: false,
+        voteLabel: h['vl'] as String?,
+      );
+    });
+  }
+
+  DayStat dayStat(DateTime day, {bool demo = false}) {
+    final d0 = dateOnly(day);
+    final list = hourly(d0).whereType<HourStat>().toList();
+    final stored = _all[dayKey(d0)] as Map<String, dynamic>?;
+
+    final realSteps = stored == null ? 0 : _i(stored['steps']);
+    final realCal = stored == null ? 0.0 : _d(stored['cal']);
+    final realAct = stored == null ? 0 : _i(stored['act']);
+    final realSleep = stored == null ? 0.0 : _d(stored['slp']);
+
+    if (list.isEmpty && realSteps == 0 && realCal == 0 && realSleep == 0) {
+      return DayStat(date: d0, hasData: false);
+    }
+
+    double avg(Iterable<double> v) => v.isEmpty ? 0 : v.reduce((a, b) => a + b) / v.length;
+    final scores = list.map((e) => e.score).whereType<double>();
+    final hrList = list.map((e) => e.hr).where((v) => v > 0);
+    final stressList = list.map((e) => e.stress).where((v) => v > 0);
+    final hrvList = list.map((e) => e.hrv).where((v) => v > 0);
+    final tempList = list.map((e) => e.temp).where((v) => v > 0);
+    final sumSteps = list.fold<int>(0, (s, e) => s + e.steps);
 
     return DayStat(
-      date: day,
+      date: d0,
       hasData: true,
-      score: avgScore == null ? null : double.parse(avgScore.toStringAsFixed(1)),
-      hr: double.parse(avgHr.toStringAsFixed(1)),
-      hrv: double.parse(avgHrv.toStringAsFixed(1)),
-      temp: double.parse(avgTemp.toStringAsFixed(1)),
-      steps: totalSteps,
-      sleep: demo ? 7.2 : 0.0,
-      simulated: demo,
-      feedbackCount: entries.where((e) => e.voteLabel != null).length,
+      score: scores.isEmpty ? null : avg(scores),
+      hr: avg(hrList),
+      stress: avg(stressList),
+      hrv: avg(hrvList),
+      temp: avg(tempList),
+      steps: realSteps > 0 ? realSteps : sumSteps,
+      calories: realCal,
+      activeMinutes: realAct,
+      sleep: realSleep,
+      simulated: false,
+      feedbackCount: list.where((e) => e.voteLabel != null).length,
     );
   }
 
-  List<DayStat> days(DateTime anchor, int count, {bool demo = false}) {
-    final start = addDays(dateOnly(anchor), -(count - 1));
-    return [
-      for (var i = 0; i < count; i++) dayStat(addDays(start, i), demo: demo),
-    ];
+  List<DayStat> days(DateTime end, int count, {bool demo = false}) {
+    final e = dateOnly(end);
+    return List<DayStat>.generate(
+      count,
+      (i) => dayStat(addDays(e, -(count - 1 - i))),
+    );
   }
 }

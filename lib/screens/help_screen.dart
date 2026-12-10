@@ -177,7 +177,7 @@ class HelpScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     onTap: () async {
                       await Clipboard.setData(
-                        const ClipboardData(text: 'kocm1921@gmail.com'),
+                        const ClipboardData(text: 'isilkonfor.app@gmail.com'),
                       );
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -220,7 +220,7 @@ class HelpScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'kocm1921@gmail.com',
+                                  'isilkonfor.app@gmail.com',
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w600,

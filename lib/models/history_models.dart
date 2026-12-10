@@ -1,11 +1,29 @@
-enum Period {
-  day('Günlük', 1),
-  week('Haftalık', 7),
-  month('Aylık', 30);
+import '../utils/tr_date.dart';
 
-  final String label;
-  final int days;
-  const Period(this.label, this.days);
+enum Period { day, week, month }
+
+extension PeriodDays on Period {
+  int get days {
+    switch (this) {
+      case Period.day:
+        return 1;
+      case Period.week:
+        return 7;
+      case Period.month:
+        return 30;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case Period.day:
+        return 'Gün';
+      case Period.week:
+        return 'Hafta';
+      case Period.month:
+        return 'Ay';
+    }
+  }
 }
 
 class PeriodSel {
@@ -13,51 +31,53 @@ class PeriodSel {
   final DateTime anchor;
 
   const PeriodSel({required this.period, required this.anchor});
-
-  DateTime get start {
-    if (period == Period.day) return DateTime(anchor.year, anchor.month, anchor.day);
-    return DateTime(anchor.year, anchor.month, anchor.day - (period.days - 1));
-  }
-
-  PeriodSel copyWith({Period? period, DateTime? anchor}) => PeriodSel(
-        period: period ?? this.period,
-        anchor: anchor ?? this.anchor,
-      );
 }
 
-/// Bir saatlik ortalama ölçüm.
+extension PeriodSelX on PeriodSel {
+  DateTime get start => addDays(anchor, -(period.days - 1));
+  bool get isCurrent => !anchor.isBefore(dateOnly(DateTime.now()));
+}
+
 class HourStat {
   final int hour;
-  final double? score; // konfor skoru (hava verisi yoksa null)
+  final double? score;
   final double hr;
+  final double stress;
   final double hrv;
-  final double temp; // vücut sıcaklığı
+  final double temp;
   final int steps;
-  final bool simulated; // örnek (simülasyon) veri mi?
+  final double calories;
+  final int activeMinutes;
+  final bool simulated;
   final String? voteLabel;
 
   const HourStat({
     required this.hour,
-    required this.score,
+    this.score,
     required this.hr,
-    required this.hrv,
+    this.stress = 0,
+    this.hrv = 0,
     required this.temp,
     required this.steps,
-    required this.simulated,
+    this.calories = 0,
+    this.activeMinutes = 0,
+    this.simulated = false,
     this.voteLabel,
   });
 }
 
-/// Bir günün özeti.
 class DayStat {
   final DateTime date;
   final bool hasData;
   final double? score;
   final double hr;
+  final double stress;
   final double hrv;
   final double temp;
   final int steps;
-  final double sleep; // saat (şimdilik simülasyon)
+  final double calories;
+  final int activeMinutes;
+  final double sleep;
   final bool simulated;
   final int feedbackCount;
 
@@ -66,9 +86,12 @@ class DayStat {
     required this.hasData,
     this.score,
     this.hr = 0,
+    this.stress = 0,
     this.hrv = 0,
     this.temp = 0,
     this.steps = 0,
+    this.calories = 0,
+    this.activeMinutes = 0,
     this.sleep = 0,
     this.simulated = false,
     this.feedbackCount = 0,

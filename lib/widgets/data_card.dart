@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../utils/app_theme.dart';
 
+/// Sağlık ve çevresel veriler için tek tip kart. Açık/koyu temaya uyar,
+/// açılış animasyonu ve dar ekranlarda taşma yapmaz.
 class DataCard extends StatelessWidget {
   final String title;
   final String value;
-  final String? unit;
+  final String unit;
   final IconData icon;
   final Color iconColor;
   final VoidCallback? onTap;
@@ -14,7 +16,7 @@ class DataCard extends StatelessWidget {
     super.key,
     required this.title,
     required this.value,
-    this.unit,
+    this.unit = '',
     required this.icon,
     required this.iconColor,
     this.onTap,
@@ -33,48 +35,60 @@ class DataCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Icon(icon, color: iconColor, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: iconColor.withOpacity(0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: iconColor, size: 22),
               ),
-              const SizedBox(height: 10),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    if (unit != null && unit!.isNotEmpty) ...[
-                      const SizedBox(width: 4),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        unit!,
-                        style: TextStyle(fontSize: 12, color: p.textSecondary),
+                        title,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.15,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            value,
+                            style: TextStyle(
+                              fontSize: 18,
+                              height: 1.1,
+                              fontWeight: FontWeight.bold,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          if (unit.isNotEmpty)
+                            Text(
+                              ' $unit',
+                              style: TextStyle(fontSize: 10, color: p.textSecondary),
+                            ),
+                        ],
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],

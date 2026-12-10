@@ -1,41 +1,91 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/feedback_provider.dart';
+import '../providers/health_provider.dart';
+import '../providers/thermal_ml_provider.dart';
+import '../providers/weather_provider.dart';
 import '../services/feedback_service.dart';
+import '../services/feedback_store.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 
+/// Kişisel Konfor Geri Bildirim Formu (TÜBİTAK önerisi Ek-2 + Online Ridge SGD ML).
 class FeedbackScreen extends ConsumerStatefulWidget {
-  const FeedbackScreen({super.key});
+  final int? initialVote;
+  const FeedbackScreen({super.key, this.initialVote});
 
   @override
   ConsumerState<FeedbackScreen> createState() => _FeedbackScreenState();
 }
 
 class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
-  int _selectedVote = 0;
-  String _selectedActivity = 'Hafif Yürüyüş';
-  final TextEditingController _noteController = TextEditingController();
-  bool _submitting = false;
+  int? _vote;
+  String _activity = feedbackActivities.first;
+  final TextEditingController _note = TextEditingController();
+  bool _sending = false;
 
-  static const List<String> _activities = [
-    'Oturma / Masa Başı',
-    'Hafif Yürüyüş',
-    'Tempolu Yürüyüş',
-    'Egzersiz / Koşu',
-    'Açık Alan Bekleme',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _vote = widget.initialVote;
+  }
 
   @override
   void dispose() {
-    _noteController.dispose();
+    _note.dispose();
     super.dispose();
+  }
+
+  Future<void> _send() async {
+    final vote = _vote;
+    if (vote == null) return;
+    setState(() => _sending = true);
+    final ok = await submitFeedback(ref, vote: vote, activity: _activity, note: _note.text);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Teşekkürler! Geri bildirimin kaydedildi ve model güncellendi.'
+              : 'Hava verisi alınamadı, daha sonra tekrar dene.',
+        ),
+      ),
+    );
+    if (ok) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final weather = ref.watch(weatherProvider).valueOrNull;
+    final bio = ref.watch(biometricsProvider);
+    final count = ref.watch(feedbackCountProvider);
+    final offset = ref.watch(personalOffsetProvider);
+    final mlModel = ref.watch(thermalMlProvider);
+    final needed = FeedbackStore.minForPersonalization - count;
+
+    Widget kv(String k, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(k, style: TextStyle(fontSize: 12.5, color: p.textSecondary))),
+              Flexible(
+                child: Text(
+                  v,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    final now = DateTime.now();
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
     return Scaffold(
       backgroundColor: p.background,
@@ -47,120 +97,183 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
         centerTitle: true,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const InfoNote(
-                icon: Icons.tune,
-                text:
-                    'Geri bildirimleriniz kişisel ısıl konfor kalibrasyonunuzu günceller '
-                    've saati olmayan kullanıcılar için aktivite/konfor bağlamı sağlar.',
+        child: ListView(
+          padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
+          children: [
+            const InfoNote(
+              icon: Icons.psychology_alt_outlined,
+              text:
+                  'Şu an nasıl hissettiğini bildir. Cevapların, sana özel ısıl eşiği ve '
+                  'çevrimiçi makine öğrenmesi modelini eğitmek için kullanılır.',
+            ),
+            const SizedBox(height: 16),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Anlık Durum',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary)),
+                  const SizedBox(height: 8),
+                  kv('Zaman (otomatik)', time),
+                  kv('Dış sıcaklık', weather == null ? '--' : '${weather.temperature.round()}°C'),
+                  kv('Hissedilen', weather == null ? '--' : '${weather.feelsLike.round()}°C'),
+                  kv('Nem', weather == null ? '--' : '%${weather.humidity}'),
+                  kv('Biyometrik kaynak', bio.sourceLabel),
+                  kv('Nabız${bio.simulated ? ' (sim.)' : ''}', '${bio.heartRate} bpm'),
+                  kv('Vücut ısısı${bio.simulated ? ' (tahm.)' : ''}', '${bio.bodyTemp.toStringAsFixed(1)} °C'),
+                ],
               ),
-              const SizedBox(height: 16),
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Şu anki ısıl hissiniz',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: p.textPrimary),
-                    ),
-                    const SizedBox(height: 12),
-                    AdaptiveGrid(
-                      minItemWidth: 95,
-                      maxColumns: 5,
-                      spacing: 8,
-                      children: [
-                        for (final o in feedbackOptions)
-                          ChoiceChip(
-                            label: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(o.$2, style: const TextStyle(fontSize: 18)),
-                                Text(
-                                  o.$3,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 10),
-                                ),
-                              ],
-                            ),
-                            selected: _selectedVote == o.$1,
-                            onSelected: (_) => setState(() => _selectedVote = o.$1),
-                          ),
-                      ],
-                    ),
-                  ],
+            ),
+            const SizedBox(height: 16),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Etkinlik',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary)),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _activity,
+                    isExpanded: true,
+                    items: [
+                      for (final a in feedbackActivities) DropdownMenuItem(value: a, child: Text(a)),
+                    ],
+                    onChanged: (v) => setState(() => _activity = v ?? _activity),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Şu an nasıl hissediyorsun?',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary)),
+            const SizedBox(height: 12),
+            AdaptiveGrid(
+              minItemWidth: 90,
+              maxColumns: 5,
+              spacing: 8,
+              children: [
+                for (final o in feedbackOptions)
+                  _VoteButton(
+                    emoji: o.$2,
+                    label: o.$3,
+                    selected: _vote == o.$1,
+                    onTap: () => setState(() => _vote = o.$1),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _note,
+              maxLines: 3,
+              maxLength: 200,
+              decoration: const InputDecoration(
+                labelText: 'Ek notlar (isteğe bağlı)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+              onPressed: (_vote == null || _sending || weather == null) ? null : _send,
+              child: _sending
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Formu Gönder'),
+            ),
+            if (weather == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Hava verisi bekleniyor; veri gelince form gönderilebilir.',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
                 ),
               ),
-              const SizedBox(height: 16),
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Mevcut aktivite durumunuz',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: p.textPrimary),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedActivity,
-                      items: _activities
-                          .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedActivity = val);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _noteController,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Ek not (isteğe bağlı)',
-                        hintText: 'Örn: Rüzgarlı açık alanda yürüyüş...',
-                        border: OutlineInputBorder(),
+            const SizedBox(height: 20),
+            AppCard(
+              color: p.primarySoft,
+              borderColor: p.primarySoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.auto_graph, color: p.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Kişisel Isıl Eşiğin ve ML Modeli',
+                          style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    needed > 0
+                        ? 'Şimdiye kadar $count geri bildirim verdin. Kişisel eşik hesabı için $needed '
+                            'geri bildirim daha gerekli. Çevrimiçi Ridge SGD modeli (${mlModel.sampleCount} örnek) '
+                            'ilk oydan itibaren öğrenmeye devam ediyor.'
+                        : 'Şimdiye kadar $count geri bildirim verdin. Öğrenilen ideal sıcaklığın '
+                            '≈ ${(22 + offset).toStringAsFixed(1)}°C '
+                            '(genel ortalamadan ${offset >= 0 ? '+' : ''}${offset.toStringAsFixed(1)}°C). '
+                            'Çevrimiçi ML modeli (${mlModel.sampleCount} örnek) ile öneriler sana göre ayarlanıyor.',
+                    style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-                  onPressed: _submitting
-                      ? null
-                      : () async {
-                          setState(() => _submitting = true);
-                          final ok = await submitFeedback(
-                            ref,
-                            vote: _selectedVote,
-                            activity: _selectedActivity,
-                            note: _noteController.text,
-                          );
-                          if (!mounted) return;
-                          setState(() => _submitting = false);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                ok
-                                    ? 'Geri bildiriminiz kaydedildi.'
-                                    : 'Hava durumu verisi henüz alınamadı.',
-                              ),
-                            ),
-                          );
-                          if (ok) Navigator.pop(context);
-                        },
-                  child: _submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Kaydet'),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VoteButton extends StatelessWidget {
+  final String emoji;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _VoteButton({
+    required this.emoji,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Material(
+      color: selected ? p.primarySoft : p.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: selected ? p.primary : p.border, width: selected ? 2 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 28)),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  color: p.textPrimary,
                 ),
               ),
             ],

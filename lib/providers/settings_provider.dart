@@ -10,13 +10,12 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
 // ---------------------------------------------------------------
 // Tema
 // ---------------------------------------------------------------
-/// Tüm ekranlar koyu moda uyarlanana kadar varsayılan: açık.
 class ThemeModeNotifier extends StateNotifier<ThemeMode> {
   ThemeModeNotifier(this._prefs) : super(_load(_prefs));
 
   final SharedPreferences _prefs;
   static const _key = 'theme_mode';
-  static const ThemeMode defaultMode = ThemeMode.light;
+  static const ThemeMode defaultMode = ThemeMode.system;
 
   static ThemeMode _load(SharedPreferences prefs) {
     final saved = prefs.getString(_key);
@@ -31,7 +30,6 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
     _prefs.setString(_key, mode.name);
   }
 
-  /// Açık -> Koyu -> Sistem -> Açık
   void cycle() {
     switch (state) {
       case ThemeMode.light:
@@ -69,31 +67,6 @@ class BoolPrefNotifier extends StateNotifier<bool> {
   }
 }
 
-class DoublePrefNotifier extends StateNotifier<double> {
-  DoublePrefNotifier(
-    SharedPreferences prefs,
-    String key,
-    double defaultValue, {
-    double min = -1.0,
-    double max = 1.0,
-  })  : _prefs = prefs,
-        _key = key,
-        _min = min,
-        _max = max,
-        super((prefs.getDouble(key) ?? defaultValue).clamp(min, max).toDouble());
-
-  final SharedPreferences _prefs;
-  final String _key;
-  final double _min;
-  final double _max;
-
-  void set(double value) {
-    final clamped = value.clamp(_min, _max).toDouble();
-    state = clamped;
-    _prefs.setDouble(_key, clamped);
-  }
-}
-
 class StringListPrefNotifier extends StateNotifier<List<String>> {
   StringListPrefNotifier(SharedPreferences prefs, String key, List<String> defaultValue)
       : _prefs = prefs,
@@ -114,8 +87,8 @@ StateNotifierProvider<BoolPrefNotifier, bool> _boolPref(String key, bool def) =>
       (ref) => BoolPrefNotifier(ref.watch(sharedPreferencesProvider), key, def),
     );
 
-/// Kaydı olmayan geçmiş saatleri örnek (simülasyon) veriyle doldur.
-final demoDataProvider = _boolPref('demo_data', true);
+/// Simülasyon verisi tamamen devre dışı (geriye dönük uyumluluk için false tutulur).
+final demoDataProvider = _boolPref('demo_data', false);
 
 /// KVKK: sağlık/konfor geçmişinin saklanmasına açık rıza.
 final consentProvider = _boolPref('consent_health', false);
@@ -123,22 +96,11 @@ final consentProvider = _boolPref('consent_health', false);
 /// Rıza sorusu kullanıcıya gösterildi mi?
 final consentDecidedProvider = _boolPref('consent_decided', false);
 
-// Bildirim tercihleri (bildirimler bir sonraki adımda gönderilmeye başlayacak)
+// Bildirim tercihleri
 final notifDailyProvider = _boolPref('notif_daily', true);
 final notifExtremeProvider = _boolPref('notif_extreme', true);
 final notifHealthProvider = _boolPref('notif_health', true);
 final notifFeedbackProvider = _boolPref('notif_feedback', true);
-
-/// Kişisel ısıl konfor kalibrasyon ofseti.
-final personalOffsetProvider = StateNotifierProvider<DoublePrefNotifier, double>(
-  (ref) => DoublePrefNotifier(
-    ref.watch(sharedPreferencesProvider),
-    'personal_comfort_offset',
-    0.0,
-    min: -0.6,
-    max: 0.6,
-  ),
-);
 
 /// Profil hedefleri (kimlikleri). Varsayılan: ilk üç hedef.
 final goalsProvider = StateNotifierProvider<StringListPrefNotifier, List<String>>(

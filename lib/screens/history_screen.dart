@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/history_models.dart';
 import '../providers/history_provider.dart' hide Period, PeriodSel;
-import '../providers/settings_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../utils/tr_date.dart';
@@ -58,30 +57,27 @@ class HistoryScreen extends ConsumerWidget {
     final p = context.palette;
     ref.watch(historyVersionProvider);
     final sel = ref.watch(historyPeriodProvider);
-    final demo = ref.watch(demoDataProvider);
     final store = ref.watch(historyStoreProvider);
     final notifier = ref.read(historyPeriodProvider.notifier);
 
     final isDay = sel.period == Period.day;
     final count = sel.period.days;
 
-    Map<int, HourStat?> hoursMap = const {};
+    List<HourStat?> hoursList = const [];
     List<DayStat> days = [];
     if (isDay) {
-      hoursMap = store.hourly(sel.anchor, demo: demo);
+      hoursList = store.hourly(sel.anchor);
     } else {
-      days = store.days(sel.anchor, count, demo: demo);
+      days = store.days(sel.anchor, count);
     }
 
-    // --- Grafik noktaları ve skorlar ---
+    // --- Grafik noktaları ve gerçek skorlar ---
     final spots = <FlSpot>[];
     final vals = <double>[];
-    var anySim = false;
     if (isDay) {
       for (var i = 0; i < 24; i++) {
-        final h = hoursMap[i];
+        final h = i < hoursList.length ? hoursList[i] : null;
         if (h == null) continue;
-        if (h.simulated) anySim = true;
         final s = h.score;
         if (s != null) {
           spots.add(FlSpot(i.toDouble(), s));
@@ -92,7 +88,6 @@ class HistoryScreen extends ConsumerWidget {
       for (var i = 0; i < days.length; i++) {
         final d = days[i];
         if (!d.hasData) continue;
-        if (d.simulated) anySim = true;
         final s = d.score;
         if (s != null) {
           spots.add(FlSpot(i.toDouble(), s));
@@ -107,11 +102,11 @@ class HistoryScreen extends ConsumerWidget {
     double? prevAvg;
     if (isDay) {
       prevAvg = _mean(
-        store.hourly(prevAnchor, demo: demo).values.map((e) => e?.score).whereType<double>(),
+        store.hourly(prevAnchor).map((e) => e?.score).whereType<double>(),
       );
     } else {
       prevAvg = _mean(
-        store.days(prevAnchor, count, demo: demo).map((e) => e.score).whereType<double>(),
+        store.days(prevAnchor, count).map((e) => e.score).whereType<double>(),
       );
     }
     final diff = (avgScore != null && prevAvg != null) ? (avgScore - prevAvg).round() : null;
@@ -125,20 +120,25 @@ class HistoryScreen extends ConsumerWidget {
       for (var b = 0; b < 6; b++) {
         final slice = [
           for (var h = b * 4; h < b * 4 + 4; h++)
-            if (hoursMap[h] != null) hoursMap[h]!,
+            if (h < hoursList.length && hoursList[h] != null) hoursList[h]!,
         ];
         final end = (b + 1) * 4;
         rows.add(_Row(
           '${hourLabel(b * 4)} – ${end == 24 ? '24:00' : hourLabel(end)}',
           _mean(slice.map((e) => e.score).whereType<double>()),
-          _mean(slice.map((e) => e.temp)),
+          _mean(slice.map((e) => e.temp).where((t) => t > 0)),
           slice.fold<int>(0, (s, e) => s + e.steps),
         ));
       }
     } else if (sel.period == Period.week) {
       for (final d in days) {
         if (!d.hasData) continue;
-        rows.add(_Row(dayMonthWeekday(d.date), d.score, d.temp, d.steps));
+        rows.add(_Row(
+          dayMonthWeekday(d.date),
+          d.score,
+          d.temp > 0 ? d.temp : null,
+          d.steps,
+        ));
       }
     } else {
       for (var i = 0; i < days.length; i += 7) {
@@ -147,7 +147,7 @@ class HistoryScreen extends ConsumerWidget {
         rows.add(_Row(
           '${dayMonthShort(chunk.first.date)} – ${dayMonthShort(chunk.last.date)}',
           _mean(withData.map((e) => e.score).whereType<double>()),
-          _mean(withData.map((e) => e.temp)),
+          _mean(withData.map((e) => e.temp).where((t) => t > 0)),
           withData.fold<int>(0, (s, e) => s + e.steps),
         ));
       }
@@ -164,16 +164,16 @@ class HistoryScreen extends ConsumerWidget {
     final worst = <_Worst>[];
     if (isDay) {
       for (var i = 0; i < 24; i++) {
-        final s = hoursMap[i]?.score;
+        final s = i < hoursList.length ? hoursList[i]?.score : null;
         if (s != null) worst.add(_Worst(sel.anchor, i, s));
       }
     } else {
       for (var i = 0; i < count; i++) {
         final date = addDays(sel.start, i);
         _Worst? low;
-        final hs = store.hourly(date, demo: demo);
+        final hs = store.hourly(date);
         for (var h = 0; h < 24; h++) {
-          final s = hs[h]?.score;
+          final s = h < hs.length ? hs[h]?.score : null;
           if (s != null && (low == null || s < low.score)) low = _Worst(date, h, s);
         }
         if (low != null) worst.add(low);
@@ -182,14 +182,15 @@ class HistoryScreen extends ConsumerWidget {
     worst.sort((a, b) => a.score.compareTo(b.score));
     final worst3 = worst.take(3).toList();
 
-    // --- Metinler ---
     String evaluation() {
-      if (avgScore == null) return 'Bu dönem için yeterli veri yok.';
+      if (avgScore == null) {
+        return 'Bu dönem için henüz gerçek ölçüm kaydı yok. Akıllı saatinizi bağladığınızda konfor skorlarınız burada birikir.';
+      }
       final lvl = avgScore >= 70 ? 'iyi' : (avgScore >= 40 ? 'orta' : 'zorlayıcı');
       var text = 'Bu dönemde genel olarak $lvl bir konfor seviyesi yakaladınız.';
       if (isDay) {
         HourStat? best;
-        for (final h in hoursMap.values.whereType<HourStat>()) {
+        for (final h in hoursList.whereType<HourStat>()) {
           final s = h.score;
           if (s != null && (best == null || s > (best.score ?? 0))) best = h;
         }
@@ -206,7 +207,9 @@ class HistoryScreen extends ConsumerWidget {
     }
 
     String tip() {
-      if (worst3.isEmpty) return 'Daha fazla veri biriktikçe kişisel öneriler burada görünecek.';
+      if (worst3.isEmpty) {
+        return 'Akıllı saat bağlıyken kaydedilen gerçek ölçümler arttıkça kişisel öneriler burada görünecek.';
+      }
       final h = worst3.first.hour;
       if (h >= 11 && h <= 16) {
         return 'Öğle saatlerinde konforunuz düşüyor. Hafif ve nefes alan kıyafet, güneş koruyucu ve bol su önerilir.';
@@ -258,15 +261,6 @@ class HistoryScreen extends ConsumerWidget {
               onNext: () => notifier.shift(1),
               onPickDate: () => _pickDate(context, ref, sel),
             ),
-            if (anySim) ...[
-              const SizedBox(height: 12),
-              const InfoNote(
-                icon: Icons.science_outlined,
-                text:
-                    'Bu aralığın kayıt bulunmayan kısımları örnek (simülasyon) veriyle gösteriliyor. '
-                    'Uygulamayı kullandıkça gerçek kayıtlar bu verinin yerini alır.',
-              ),
-            ],
             const SizedBox(height: 16),
 
             // Ortalama skor
@@ -294,7 +288,7 @@ class HistoryScreen extends ConsumerWidget {
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            avgScore == null ? '--' : '${avgScore.round()}',
+                            avgScore == null ? '0' : '${avgScore.round()}',
                             style: TextStyle(
                               fontSize: 40,
                               fontWeight: FontWeight.bold,
@@ -369,7 +363,8 @@ class HistoryScreen extends ConsumerWidget {
                   if (rows.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text('Bu aralık için veri yok', style: TextStyle(color: p.textSecondary)),
+                      child: Text('Bu aralık için gerçek veri yok',
+                          style: TextStyle(color: p.textSecondary)),
                     ),
                   for (final r in rows)
                     Padding(
@@ -377,9 +372,9 @@ class HistoryScreen extends ConsumerWidget {
                       child: _tableRow(
                         p,
                         r.label,
-                        r.score == null ? '--' : '${r.score!.round()}/100',
+                        r.score == null ? '0/100' : '${r.score!.round()}/100',
                         r.score == null ? '--' : _label(r.score!),
-                        r.temp == null ? '--' : '${r.temp!.toStringAsFixed(1)} °C',
+                        r.temp == null ? '0.0 °C' : '${r.temp!.toStringAsFixed(1)} °C',
                         formatInt(r.steps),
                         statusColor: r.score == null ? null : _color(r.score!),
                       ),
@@ -450,7 +445,7 @@ class HistoryScreen extends ConsumerWidget {
                               ),
                             ),
                             Text(
-                              total == 0 ? '--' : '${pct(good)}%',
+                              total == 0 ? '0%' : '${pct(good)}%',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -494,7 +489,8 @@ class HistoryScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   if (worst3.isEmpty)
-                    Text('Bu aralık için veri yok', style: TextStyle(color: p.textSecondary)),
+                    Text('Bu aralık için gerçek veri yok',
+                        style: TextStyle(color: p.textSecondary)),
                   for (var i = 0; i < worst3.length; i++) ...[
                     if (i > 0) Divider(color: p.border, height: 20),
                     Row(
@@ -625,7 +621,8 @@ class HistoryScreen extends ConsumerWidget {
       fontSize: header ? 11 : 12,
       color: header ? p.textSecondary : p.textPrimary,
     );
-    Widget cell(String t, int flex, {TextStyle? style, TextAlign align = TextAlign.center}) => Expanded(
+    Widget cell(String t, int flex, {TextStyle? style, TextAlign align = TextAlign.center}) =>
+        Expanded(
           flex: flex,
           child: Text(
             t,
@@ -640,7 +637,8 @@ class HistoryScreen extends ConsumerWidget {
       children: [
         cell(c1, 5, align: TextAlign.left),
         cell(c2, 3, style: header ? base : base.copyWith(fontWeight: FontWeight.bold)),
-        cell(c3, 3, style: header ? base : base.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
+        cell(c3, 3,
+            style: header ? base : base.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
         cell(c4, 3),
         cell(c5, 3),
       ],

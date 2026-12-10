@@ -2,15 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/weather_model.dart';
+import '../providers/feedback_provider.dart';
 import '../providers/health_provider.dart';
 import '../providers/location_provider.dart';
-import '../providers/settings_provider.dart';
 import '../providers/steps_provider.dart';
 import '../providers/thermal_ml_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 
@@ -93,7 +94,7 @@ class RecommendationsScreen extends ConsumerWidget {
             children: [
               if (weatherAsync.hasError && !weatherAsync.isLoading)
                 _ErrorBox(
-                  message: weatherAsync.error.toString().replaceFirst('Exception: ', ''),
+                  message: friendlyError(weatherAsync.error),
                   onRetry: () => _refresh(ref),
                   onGrant: weatherAsync.error is LocationPermissionException
                       ? () => requestLocationPermission(ref)

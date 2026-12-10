@@ -1,43 +1,52 @@
-/// Akıllı saatten (Health Connect) veya simülasyon/yedek kaynaktan gelen biyometrik ölçüm.
 class Biometrics {
-  final int heartRate; // bpm
-  final double bodyTemp; // °C (Open-Meteo + nabız/aktivite ile türetilmiş tahmini değer)
-  final int hrv; // ms
-  final bool simulated; // Redmi Watch 5 Lite / Health Connect verisi gelince false olur
+  final bool connected;
+  final int heartRate;
+  final double bodyTemp;
+  final int stress; // 0-100 tahmini stres skoru (0 = veri yok)
+  final int hrv; // Destekleyen saatler için opsiyonel RMSSD (ms)
+  final int steps;
+  final double activeCalories;
+  final int activeMinutes;
+  final double sleepHours;
   final DateTime updatedAt;
-  final int? steps; // Health Connect üzerinden okunan adım sayısı (opsiyonel)
-  final double? activeCalories; // kcal (opsiyonel)
-  final String sourceLabel; // Örn: "Redmi Watch 5 Lite (Health Connect)" veya "Simülasyon"
+  final String sourceLabel;
 
   const Biometrics({
+    required this.connected,
     required this.heartRate,
     required this.bodyTemp,
-    required this.hrv,
-    required this.simulated,
+    required this.stress,
+    this.hrv = 0,
+    required this.steps,
+    required this.activeCalories,
+    required this.activeMinutes,
+    required this.sleepHours,
     required this.updatedAt,
-    this.steps,
-    this.activeCalories,
-    this.sourceLabel = 'Simülasyon',
+    required this.sourceLabel,
   });
 
-  Biometrics copyWith({
-    int? heartRate,
-    double? bodyTemp,
-    int? hrv,
-    bool? simulated,
-    DateTime? updatedAt,
-    int? steps,
-    double? activeCalories,
-    String? sourceLabel,
-  }) =>
-      Biometrics(
-        heartRate: heartRate ?? this.heartRate,
-        bodyTemp: bodyTemp ?? this.bodyTemp,
-        hrv: hrv ?? this.hrv,
-        simulated: simulated ?? this.simulated,
-        updatedAt: updatedAt ?? this.updatedAt,
-        steps: steps ?? this.steps,
-        activeCalories: activeCalories ?? this.activeCalories,
-        sourceLabel: sourceLabel ?? this.sourceLabel,
+  /// Simülasyon tamamen kaldırıldığı için her zaman false döner.
+  bool get simulated => false;
+
+  factory Biometrics.disconnected() => Biometrics(
+        connected: false,
+        heartRate: 0,
+        bodyTemp: 0.0,
+        stress: 0,
+        hrv: 0,
+        steps: 0,
+        activeCalories: 0,
+        activeMinutes: 0,
+        sleepHours: 0,
+        updatedAt: DateTime.now(),
+        sourceLabel: 'Saat bağlı değil',
       );
+
+  String get stressLabel {
+    if (stress <= 0) return 'Veri yok';
+    if (stress < 30) return 'Düşük';
+    if (stress < 60) return 'Ilımlı';
+    if (stress < 80) return 'Orta';
+    return 'Yüksek';
+  }
 }

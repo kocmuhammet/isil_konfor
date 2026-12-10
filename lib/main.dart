@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,12 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final prefs = await SharedPreferences.getInstance();
   await NotificationService.instance.init();
+  // İzin varsa uygulama açılışında günlük (08:00) ve geri bildirim (14:00, 20:00)
+  // bildirimlerini tazele.
+  await NotificationService.instance.applySchedule(
+    daily: prefs.getBool('notif_daily') ?? true,
+    feedback: prefs.getBool('notif_feedback') ?? true,
+  );
 
   runApp(
     ProviderScope(
@@ -37,6 +44,10 @@ class IsilKonforApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Isıl Konfor',
       navigatorKey: appNavigatorKey,
+      // Tarih seçici, kopyala/yapıştır menüsü vb. sistem metinleri Türkçe olsun
+      locale: const Locale('tr', 'TR'),
+      supportedLocales: const [Locale('tr', 'TR')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

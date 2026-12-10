@@ -12,8 +12,10 @@ import '../providers/thermal_ml_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
+import '../services/feedback_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/data_card.dart';
@@ -22,16 +24,15 @@ import 'feedback_screen.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  /// Konumu, hava durumunu ve sağlık/adım kaynaklarını yeniler.
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(positionProvider);
-    await ref.read(stepsProvider.notifier).syncWithHealthConnect();
     await ref.read(biometricsProvider.notifier).refreshNow();
+    if (ref.read(biometricsProvider).connected) {
+      await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+    }
     try {
       await ref.read(weatherProvider.future);
-    } catch (_) {
-      // Hata, ekrandaki hata kartında gösterilir.
-    }
+    } catch (_) {}
   }
 
   String _greeting(String? profileName) {
@@ -57,7 +58,6 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final bio = ref.watch(biometricsProvider);
-    final stepsState = ref.watch(stepsProvider);
     final weatherAsync = ref.watch(weatherProvider);
     final locationAsync = ref.watch(locationNameProvider);
     final themeMode = ref.watch(themeModeProvider);
@@ -69,14 +69,25 @@ class HomeScreen extends ConsumerWidget {
     final isLoading = weatherAsync.isLoading;
     final aqi = weather?.aqi;
 
+    // Saat bağlı değilse tüm değerler 0; bağlıysa gerçek saat verileri
+    final effectiveHr = bio.connected ? bio.heartRate : 0;
+    final effectiveTemp = bio.connected ? bio.bodyTemp : 0.0;
+    final effectiveStress = bio.connected ? bio.stress : 0;
+    final effectiveSteps = bio.connected ? bio.steps : 0;
+    final effectiveCalories = bio.connected ? bio.activeCalories.round() : 0;
+    final effectiveActiveMin = bio.connected ? bio.activeMinutes : 0;
+    final effectiveSleep = bio.connected ? bio.sleepHours : 0.0;
+
+    final evalHr = (bio.connected && bio.heartRate > 0) ? bio.heartRate : 72;
+
     final mlAdj = weather == null
         ? 0.0
         : mlModel.predictAdjustment(
             temperatureC: weather.temperature,
             humidity: weather.humidity,
             windSpeedMs: weather.windSpeed,
-            heartRate: bio.heartRate,
-            dailySteps: stepsState.steps,
+            heartRate: evalHr,
+            dailySteps: effectiveSteps,
           );
 
     return Scaffold(
@@ -118,7 +129,6 @@ class HomeScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    // Geçici tema anahtarı (Ayarlar ekranı gelince oraya taşınacak)
                     IconButton(
                       tooltip: 'Tema',
                       onPressed: () => ref.read(themeModeProvider.notifier).cycle(),
@@ -148,7 +158,7 @@ class HomeScreen extends ConsumerWidget {
                   _buildWeatherCard(weather, isLoading, () => _refresh(ref)),
                 const SizedBox(height: 24),
 
-                // Sağlık verileri
+                // Sağlık verileri başlığı ve Akıllı Saat Bağla butonu
                 Row(
                   children: [
                     Expanded(
@@ -163,42 +173,47 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     InkWell(
                       borderRadius: BorderRadius.circular(20),
-                      onTap: bio.simulated
+                      onTap: !bio.connected
                           ? () async {
-                              final ok = await ref.read(biometricsProvider.notifier).connectWatch();
-                              await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                              final ok =
+                                  await ref.read(biometricsProvider.notifier).connectWatch();
+                              if (ok) {
+                                await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                              }
                               if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     ok
-                                        ? 'Health Connect bağlandı; saat verileri kontrol edildi.'
-                                        : 'Saat verisi bulunamadı; telefon sensörü / simülasyon modu aktif.',
+                                        ? 'Akıllı saat bağlandı; Health Connect verileri çekiliyor.'
+                                        : 'Health Connect izni verilmedi; tüm saat verileri 0 olarak kalacak.',
                                   ),
                                 ),
                               );
                             }
                           : () => ref.read(biometricsProvider.notifier).refreshNow(),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          color: bio.simulated ? p.primarySoft : Colors.green.withOpacity(0.15),
+                          color: !bio.connected
+                              ? p.primary
+                              : Colors.green.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              bio.simulated ? Icons.watch_outlined : Icons.check_circle_outline,
-                              size: 13,
-                              color: bio.simulated ? p.primary : Colors.green.shade700,
+                              !bio.connected ? Icons.watch : Icons.check_circle_outline,
+                              size: 14,
+                              color: !bio.connected ? Colors.white : Colors.green.shade700,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 5),
                             Text(
-                              bio.simulated ? 'Saat bağla / Telefon' : 'Redmi Watch 5 Lite',
+                              !bio.connected ? 'Akıllı Saat Bağla' : 'Saat Bağlı',
                               style: TextStyle(
-                                fontSize: 11,
-                                color: bio.simulated ? p.primary : Colors.green.shade700,
+                                fontSize: 11.5,
+                                color: !bio.connected ? Colors.white : Colors.green.shade700,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -213,26 +228,55 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     DataCard(
                       title: 'Kalp Atış Hızı',
-                      value: '${bio.heartRate}',
+                      value: '$effectiveHr',
                       unit: 'bpm',
                       icon: Icons.favorite,
                       iconColor: Colors.redAccent,
                     ),
                     DataCard(
                       title: 'Vücut Sıcaklığı',
-                      value: bio.bodyTemp.toStringAsFixed(1),
+                      value: effectiveTemp.toStringAsFixed(1),
                       unit: '°C (tahmini)',
                       icon: Icons.device_thermostat,
                       iconColor: Colors.blueAccent,
                     ),
                     DataCard(
-                      title: 'HRV',
-                      value: '${bio.hrv}',
-                      unit: 'ms',
-                      icon: Icons.monitor_heart,
-                      iconColor: Colors.green,
+                      title: 'Stres Seviyesi',
+                      value: '$effectiveStress',
+                      unit: (bio.connected && effectiveStress > 0)
+                          ? '/100 (${bio.stressLabel})'
+                          : '/100',
+                      icon: Icons.sentiment_satisfied_alt,
+                      iconColor: Colors.teal,
                     ),
-                    _buildStepsCard(ref, stepsState),
+                    DataCard(
+                      title: 'Adım Sayısı (bugün)',
+                      value: _formatSteps(effectiveSteps),
+                      unit: 'adım',
+                      icon: Icons.directions_walk,
+                      iconColor: Colors.orange,
+                    ),
+                    DataCard(
+                      title: 'Aktif Kalori',
+                      value: '$effectiveCalories',
+                      unit: 'kcal',
+                      icon: Icons.local_fire_department,
+                      iconColor: Colors.deepOrange,
+                    ),
+                    DataCard(
+                      title: 'Aktif Süre',
+                      value: '$effectiveActiveMin',
+                      unit: 'dk',
+                      icon: Icons.timer_outlined,
+                      iconColor: Colors.teal,
+                    ),
+                    DataCard(
+                      title: 'Uyku Süresi',
+                      value: effectiveSleep.toStringAsFixed(1),
+                      unit: 'saat',
+                      icon: Icons.bedtime_outlined,
+                      iconColor: Colors.indigo,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -285,7 +329,7 @@ class HomeScreen extends ConsumerWidget {
                   _buildComfortCard(
                     ComfortService.evaluate(
                       weather,
-                      heartRate: bio.heartRate,
+                      heartRate: evalHr,
                       personalOffset: personalOffset,
                       mlAdjustment: mlAdj,
                     ),
@@ -301,10 +345,6 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  // ---------------------------------------------------------------
-  // Yardımcılar
-  // ---------------------------------------------------------------
-
   IconData _themeIcon(ThemeMode mode) {
     switch (mode) {
       case ThemeMode.light:
@@ -313,37 +353,6 @@ class HomeScreen extends ConsumerWidget {
         return Icons.dark_mode_outlined;
       case ThemeMode.system:
         return Icons.brightness_auto_outlined;
-    }
-  }
-
-  Widget _buildStepsCard(WidgetRef ref, StepsState s) {
-    switch (s.status) {
-      case StepsStatus.permissionDenied:
-        return DataCard(
-          title: 'Adım Sayısı',
-          value: '--',
-          unit: 'izin ver',
-          icon: Icons.directions_walk,
-          iconColor: Colors.orange,
-          onTap: () => ref.read(stepsProvider.notifier).requestAgain(),
-        );
-      case StepsStatus.unavailable:
-        return const DataCard(
-          title: 'Adım Sayısı',
-          value: '--',
-          unit: 'sensör yok',
-          icon: Icons.directions_walk,
-          iconColor: Colors.orange,
-        );
-      case StepsStatus.starting:
-      case StepsStatus.active:
-        return DataCard(
-          title: 'Adım Sayısı (bugün)',
-          value: _formatSteps(s.steps),
-          unit: s.status == StepsStatus.starting ? 'sensör bekleniyor' : 'adım',
-          icon: Icons.directions_walk,
-          iconColor: Colors.orange,
-        );
     }
   }
 
@@ -405,7 +414,7 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              Icon(w.icon, color: Colors.white.withOpacity(0.9), size: 64),
+              Icon(w.icon, color: Colors.white.withValues(alpha: 0.9), size: 64),
             ],
           ),
           const SizedBox(height: 20),
@@ -420,7 +429,7 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           Text(
             'Son güncelleme: ${_formatTime(w.updatedAt)}',
-            style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11),
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 11),
           ),
         ],
       ),
@@ -435,7 +444,7 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 10),
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 10),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -459,14 +468,14 @@ class HomeScreen extends ConsumerWidget {
     AppPalette p, {
     VoidCallback? onGrant,
   }) {
-    final message = (error ?? 'Bilinmeyen hata').toString().replaceFirst('Exception: ', '');
+    final message = friendlyError(error);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.10),
+        color: Colors.red.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.red.withOpacity(0.35)),
+        border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
       ),
       child: Column(
         children: [
@@ -505,9 +514,9 @@ class HomeScreen extends ConsumerWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: a.color.withOpacity(0.12),
+        color: a.color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: a.color.withOpacity(0.25)),
+        border: Border.all(color: a.color.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -573,7 +582,6 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  /// "Kişisel Konfor Durumu": tek dokunuşla geri bildirim (PDF Ek-3).
   Widget _buildFeedbackCard(BuildContext context, WidgetRef ref, AppPalette p, bool enabled) {
     return AppCard(
       child: Column(
@@ -633,20 +641,28 @@ class HomeScreen extends ConsumerWidget {
                             );
                           },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(o.$2, style: const TextStyle(fontSize: 26)),
-                          const SizedBox(height: 4),
-                          Text(
-                            o.$3,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10.5, color: p.textPrimary),
-                          ),
-                        ],
+                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(o.$2, style: const TextStyle(fontSize: 26)),
+                            const SizedBox(height: 3),
+                            Text(
+                              o.$3,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                height: 1.15,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -672,7 +688,6 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-/// Hava durumu kartının sağ üstündeki yuvarlak yenileme butonu.
 class _RefreshButton extends StatelessWidget {
   final bool loading;
   final VoidCallback onPressed;
@@ -684,7 +699,7 @@ class _RefreshButton extends StatelessWidget {
     return Tooltip(
       message: 'Yenile',
       child: Material(
-        color: Colors.white.withOpacity(0.25),
+        color: Colors.white.withValues(alpha: 0.25),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),

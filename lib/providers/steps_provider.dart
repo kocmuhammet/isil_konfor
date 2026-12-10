@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:health/health.dart';
@@ -7,6 +8,7 @@ import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'health_provider.dart';
 import 'settings_provider.dart';
 
 enum StepsStatus { starting, active, permissionDenied, unavailable }
@@ -49,20 +51,22 @@ class StepsState {
 }
 
 /// Telefonun adım sayar sensöründen BUGÜNKÜ adımı hesaplar; Health Connect'teki
-/// saat adımları daha yüksekse bugünkü adımı otomatik günceller.
+/// tekilleştirilmiş saat adımlarıyla senkronize eder.
 class StepsNotifier extends StateNotifier<StepsState> {
-  StepsNotifier(this._prefs)
+  StepsNotifier(this._prefs, this._watchSource)
       : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
     _init();
   }
 
   final SharedPreferences _prefs;
+  final HealthConnectWatchSource _watchSource;
   final Health _health = Health();
   StreamSubscription<StepCount>? _sub;
   Timer? _hcTimer;
 
   static const _kDay = 'steps_day';
   static const _kToday = 'steps_today';
+  static const _kPhoneToday = 'steps_phone_today';
   static const _kLastCounter = 'steps_last_counter';
 
   Permission get _permission =>
@@ -128,7 +132,7 @@ class StepsNotifier extends StateNotifier<StepsState> {
     await start();
   }
 
-  /// Bugün Health Connect'te biriken saat adımlarını kontrol edip mevcut adım sayısından fazlaysa günceller.
+  /// Bugün Health Connect'te biriken tekilleştirilmiş saat adımlarını senkronize eder.
   Future<void> syncWithHealthConnect() async {
     try {
       await _health.configure();
@@ -139,26 +143,23 @@ class StepsNotifier extends StateNotifier<StepsState> {
       final now = DateTime.now();
       final startOfDay = DateTime(now.year, now.month, now.day);
       final totalFromHc =
-          await _health.getTotalStepsInInterval(startOfDay, now) ?? 0;
+          await _watchSource.fetchDeduplicatedSteps(startOfDay, now);
       if (!mounted) return;
 
       final todayKey = _dayKey(now);
       if (_prefs.getString(_kDay) != todayKey) {
         await _prefs.setString(_kDay, todayKey);
+        await _prefs.setInt(_kPhoneToday, 0);
         await _prefs.setInt(_kToday, 0);
       }
 
-      final currentSaved = _prefs.getInt(_kToday) ?? state.steps;
-      if (totalFromHc > currentSaved) {
-        await _prefs.setInt(_kToday, totalFromHc);
+      final phoneSteps = _prefs.getInt(_kPhoneToday) ?? 0;
+      final effective = math.max(phoneSteps, totalFromHc);
+
+      if (effective > 0) {
+        await _prefs.setInt(_kToday, effective);
         state = state.copyWith(
-          steps: totalFromHc,
-          status: StepsStatus.active,
-          clearError: true,
-        );
-      } else if (totalFromHc > 0 && state.status != StepsStatus.active) {
-        state = state.copyWith(
-          steps: currentSaved,
+          steps: effective,
           status: StepsStatus.active,
           clearError: true,
         );
@@ -173,16 +174,22 @@ class StepsNotifier extends StateNotifier<StepsState> {
     final today = _dayKey(DateTime.now());
     final savedDay = _prefs.getString(_kDay);
     final last = _prefs.getInt(_kLastCounter);
+    var phoneSteps = _prefs.getInt(_kPhoneToday) ?? 0;
     var steps = _prefs.getInt(_kToday) ?? 0;
 
     if (savedDay != today) {
+      phoneSteps = 0;
       steps = 0; // yeni gün
     } else if (last != null) {
       // Telefon yeniden başladıysa sayaç sıfırdan başlar (counter < last).
-      steps += counter >= last ? counter - last : counter;
+      final delta = counter >= last ? counter - last : counter;
+      phoneSteps += delta;
     }
 
+    steps = math.max(phoneSteps, steps);
+
     _prefs.setString(_kDay, today);
+    _prefs.setInt(_kPhoneToday, phoneSteps);
     _prefs.setInt(_kToday, steps);
     _prefs.setInt(_kLastCounter, counter);
 
@@ -207,5 +214,8 @@ class StepsNotifier extends StateNotifier<StepsState> {
 }
 
 final stepsProvider = StateNotifierProvider<StepsNotifier, StepsState>(
-  (ref) => StepsNotifier(ref.watch(sharedPreferencesProvider)),
+  (ref) => StepsNotifier(
+    ref.watch(sharedPreferencesProvider),
+    ref.watch(watchSourceProvider),
+  ),
 );

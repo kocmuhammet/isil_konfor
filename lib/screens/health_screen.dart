@@ -3,12 +3,10 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:health/health.dart';
 
 import '../models/history_models.dart';
 import '../providers/health_provider.dart';
 import '../providers/history_provider.dart' hide Period, PeriodSel;
-import '../providers/settings_provider.dart';
 import '../providers/steps_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
@@ -24,11 +22,9 @@ class HealthScreen extends ConsumerStatefulWidget {
 }
 
 class _HealthScreenState extends ConsumerState<HealthScreen> {
-  final Health _health = Health();
   String? _loadedKey;
   int _refreshNonce = 0;
-  int _hcTotalSteps = 0;
-  List<double> _hcBuckets = const [];
+  WatchPeriodHistory? _periodHistory;
 
   Future<void> _pickDate(BuildContext context, PeriodSel sel) async {
     final today = dateOnly(DateTime.now());
@@ -43,104 +39,45 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
     }
   }
 
+  @override
+  void reassemble() {
+    super.reassemble();
+    _loadedKey = null;
+    _periodHistory = null;
+  }
+
   double _avg(List<FlSpot> s) =>
       s.isEmpty ? 0 : s.map((e) => e.y).reduce((a, b) => a + b) / s.length;
 
-  void _ensureHcLoaded(PeriodSel sel) {
+  void _ensurePeriodLoaded(PeriodSel sel, bool connected) {
     final isDay = sel.period == Period.day;
     final count = isDay ? 24 : sel.period.days;
     final rangeStart = isDay ? dateOnly(sel.anchor) : dateOnly(sel.start);
-    final key = '${sel.period.name}_${rangeStart.toIso8601String()}_$_refreshNonce';
+    final key = '${connected}_${sel.period.name}_${rangeStart.toIso8601String()}_$_refreshNonce';
 
     if (_loadedKey == key) return;
     _loadedKey = key;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _loadHcSteps(
-          key: key,
-          rangeStart: rangeStart,
-          count: count,
-          isDay: isDay,
-        );
+    if (!connected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _periodHistory = WatchPeriodHistory.empty(count, connected: false));
+        }
+      });
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final source = ref.read(watchSourceProvider);
+      final data = await source.fetchPeriodHistory(
+        rangeStart: rangeStart,
+        count: count,
+        isDay: isDay,
+      );
+      if (mounted && _loadedKey == key) {
+        setState(() => _periodHistory = data);
       }
     });
-  }
-
-  Future<void> _loadHcSteps({
-    required String key,
-    required DateTime rangeStart,
-    required int count,
-    required bool isDay,
-  }) async {
-    final buckets = List<double>.filled(count, 0);
-    try {
-      await _health.configure();
-      final hasPerm =
-          await _health.hasPermissions([HealthDataType.STEPS]) ?? false;
-      if (!hasPerm || !mounted || _loadedKey != key) return;
-
-      final now = DateTime.now();
-      final rangeEnd = isDay
-          ? DateTime(rangeStart.year, rangeStart.month, rangeStart.day, 23, 59, 59)
-          : addDays(rangeStart, count);
-      final effectiveEnd = rangeEnd.isAfter(now) ? now : rangeEnd;
-
-      if (!effectiveEnd.isAfter(rangeStart)) {
-        if (mounted && _loadedKey == key) {
-          setState(() {
-            _hcTotalSteps = 0;
-            _hcBuckets = buckets;
-          });
-        }
-        return;
-      }
-
-      final total =
-          await _health.getTotalStepsInInterval(rangeStart, effectiveEnd) ?? 0;
-      final points = await _health.getHealthDataFromTypes(
-        types: [HealthDataType.STEPS],
-        startTime: rangeStart,
-        endTime: effectiveEnd,
-      );
-
-      if (!mounted || _loadedKey != key) return;
-
-      for (final pt in points) {
-        if (pt.value is! NumericHealthValue) continue;
-        final val = (pt.value as NumericHealthValue).numericValue.toDouble();
-        if (val <= 0) continue;
-
-        if (isDay) {
-          if (dateOnly(pt.dateFrom) == rangeStart) {
-            final h = pt.dateFrom.hour.clamp(0, 23);
-            buckets[h] += val;
-          }
-        } else {
-          final dayIndex =
-              dateOnly(pt.dateFrom).difference(rangeStart).inDays;
-          if (dayIndex >= 0 && dayIndex < count) {
-            buckets[dayIndex] += val;
-          }
-        }
-      }
-
-      // Birden fazla kaynak (telefon + saat) varsa çubukları tekilleştirilmiş toplama oranla
-      final rawSum = buckets.fold<double>(0, (a, b) => a + b);
-      if (total > 0 && rawSum > 0) {
-        final ratio = total / rawSum;
-        for (var i = 0; i < buckets.length; i++) {
-          buckets[i] = (buckets[i] * ratio).roundToDouble();
-        }
-      }
-
-      setState(() {
-        _hcTotalSteps = total;
-        _hcBuckets = buckets;
-      });
-    } catch (_) {
-      // Health Connect erişilemezse yerel HistoryStore verileri gösterilmeye devam eder.
-    }
   }
 
   @override
@@ -148,100 +85,158 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
     final p = context.palette;
     ref.watch(historyVersionProvider);
     final sel = ref.watch(healthPeriodProvider);
-    final demo = ref.watch(demoDataProvider);
     final store = ref.watch(historyStoreProvider);
     final bio = ref.watch(biometricsProvider);
-    final liveSteps = ref.watch(stepsProvider).steps;
     final notifier = ref.read(healthPeriodProvider.notifier);
 
-    _ensureHcLoaded(sel);
+    _ensurePeriodLoaded(sel, bio.connected);
 
     final isDay = sel.period == Period.day;
+    final isWeek = sel.period == Period.week;
     final count = isDay ? 24 : sel.period.days;
     final maxX = (count - 1).toDouble();
 
     final hr = <FlSpot>[];
-    final hrv = <FlSpot>[];
+    final stress = <FlSpot>[];
     final temp = <FlSpot>[];
     final stepVals = List<double>.filled(count, 0);
 
     int stepsMetric = 0;
-    double sleepMetric = 0;
+    int caloriesMetric = 0;
+    int activeMinutesMetric = 0;
+    double sleepMetric = 0.0;
 
-    if (isDay) {
-      final hours = store.hourly(sel.anchor, demo: demo);
-      for (var i = 0; i < 24; i++) {
-        final h = hours[i];
-        if (h != null) {
-          hr.add(FlSpot(i.toDouble(), h.hr));
-          hrv.add(FlSpot(i.toDouble(), h.hrv));
-          temp.add(FlSpot(i.toDouble(), h.temp));
-          stepVals[i] = h.steps.toDouble();
+    if (bio.connected) {
+      final hc = _periodHistory;
+      if (isDay) {
+        final hours = store.hourly(sel.anchor);
+        for (var i = 0; i < 24; i++) {
+          final h = hours[i];
+          final hcHr = (hc != null && hc.hrBuckets.length == 24) ? hc.hrBuckets[i] : 0.0;
+          final hcStress =
+              (hc != null && hc.stressBuckets.length == 24) ? hc.stressBuckets[i] : 0.0;
+          final hcTemp = (hc != null && hc.tempBuckets.length == 24) ? hc.tempBuckets[i] : 0.0;
+          final hcStep = (hc != null && hc.stepBuckets.length == 24) ? hc.stepBuckets[i] : 0.0;
+
+          final valHr = hcHr > 0 ? hcHr : (h?.hr ?? 0);
+          final valStress = hcStress > 0 ? hcStress : (h?.stress ?? 0);
+          final valTemp = hcTemp > 0 ? hcTemp : (h?.temp ?? 0);
+
+          if (valHr > 0) hr.add(FlSpot(i.toDouble(), valHr));
+          if (valStress > 0) stress.add(FlSpot(i.toDouble(), valStress));
+          if (valTemp > 0) temp.add(FlSpot(i.toDouble(), valTemp));
+          stepVals[i] = hcStep > 0 ? hcStep : (h?.steps ?? 0).toDouble();
         }
-        if (_hcBuckets.length == 24 && _hcBuckets[i] > stepVals[i]) {
-          stepVals[i] = _hcBuckets[i];
+
+        final d = store.dayStat(sel.anchor);
+        final isToday = dateOnly(sel.anchor) == dateOnly(DateTime.now());
+        final bucketSteps = stepVals.fold<double>(0, (a, b) => a + b).round();
+        final hcTotalSteps =
+            (hc != null && hc.totalSteps > 0) ? hc.totalSteps : bucketSteps;
+
+        stepsMetric = hcTotalSteps > 0
+            ? hcTotalSteps
+            : (isToday && bio.steps > 0 ? bio.steps : d.steps);
+
+        caloriesMetric = (hc != null && hc.totalCalories > 0)
+            ? hc.totalCalories.round()
+            : (isToday && bio.activeCalories > 0
+                ? bio.activeCalories.round()
+                : d.calories.round());
+
+        activeMinutesMetric = (hc != null && hc.totalActiveMinutes > 0)
+            ? hc.totalActiveMinutes
+            : (isToday && bio.activeMinutes > 0 ? bio.activeMinutes : d.activeMinutes);
+
+        sleepMetric = (hc != null && hc.avgSleepHours > 0)
+            ? hc.avgSleepHours
+            : (isToday && bio.sleepHours > 0 ? bio.sleepHours : d.sleep);
+      } else {
+        final days = store.days(sel.anchor, count);
+        final calList = <double>[];
+        final actList = <double>[];
+        final slpList = <double>[];
+
+        for (var i = 0; i < days.length; i++) {
+          final d = days[i];
+          final hcHr = (hc != null && hc.hrBuckets.length == count) ? hc.hrBuckets[i] : 0.0;
+          final hcStress =
+              (hc != null && hc.stressBuckets.length == count) ? hc.stressBuckets[i] : 0.0;
+          final hcTemp = (hc != null && hc.tempBuckets.length == count) ? hc.tempBuckets[i] : 0.0;
+          final hcStep = (hc != null && hc.stepBuckets.length == count) ? hc.stepBuckets[i] : 0.0;
+          final hcCal =
+              (hc != null && hc.calorieBuckets.length == count) ? hc.calorieBuckets[i] : 0.0;
+          final hcAct = (hc != null && hc.activeMinuteBuckets.length == count)
+              ? hc.activeMinuteBuckets[i]
+              : 0.0;
+          final hcSlp =
+              (hc != null && hc.sleepBuckets.length == count) ? hc.sleepBuckets[i] : 0.0;
+
+          final valHr = hcHr > 0 ? hcHr : d.hr;
+          final valStress = hcStress > 0 ? hcStress : d.stress;
+          final valTemp = hcTemp > 0 ? hcTemp : d.temp;
+          final valSteps = hcStep > 0 ? hcStep : d.steps.toDouble();
+          final valCal = hcCal > 0 ? hcCal : d.calories;
+          final valAct = hcAct > 0 ? hcAct : d.activeMinutes.toDouble();
+          final valSlp = hcSlp > 0 ? hcSlp : d.sleep;
+
+          if (valHr > 0) hr.add(FlSpot(i.toDouble(), valHr));
+          if (valStress > 0) stress.add(FlSpot(i.toDouble(), valStress));
+          if (valTemp > 0) temp.add(FlSpot(i.toDouble(), valTemp));
+          stepVals[i] = valSteps;
+          if (valCal > 0) calList.add(valCal);
+          if (valAct > 0) actList.add(valAct);
+          if (valSlp > 0) slpList.add(valSlp);
         }
-      }
 
-      final d = store.dayStat(sel.anchor, demo: demo);
-      final bucketSum = stepVals.fold<double>(0, (a, b) => a + b).round();
-      stepsMetric = math.max(d.steps, math.max(_hcTotalSteps, bucketSum));
-      sleepMetric = d.sleep;
-
-      final today = dateOnly(DateTime.now());
-      if (dateOnly(sel.anchor) == today && liveSteps > stepsMetric) {
-        final diff = liveSteps - stepsMetric;
-        stepsMetric = liveSteps;
-        final currentHour = DateTime.now().hour.clamp(0, 23);
-        stepVals[currentHour] += diff.toDouble();
-      }
-    } else {
-      final days = store.days(sel.anchor, count, demo: demo);
-      final withData = <DayStat>[];
-      for (var i = 0; i < days.length; i++) {
-        final d = days[i];
-        final hcDaySteps =
-            (_hcBuckets.length == count) ? _hcBuckets[i] : 0.0;
-        if (!d.hasData && hcDaySteps <= 0) continue;
-
-        if (d.hasData) {
-          withData.add(d);
-          hr.add(FlSpot(i.toDouble(), d.hr));
-          hrv.add(FlSpot(i.toDouble(), d.hrv));
-          temp.add(FlSpot(i.toDouble(), d.temp));
+        final activeDays = stepVals.where((v) => v > 0).length;
+        if (activeDays > 0) {
+          stepsMetric = (stepVals.fold<double>(0, (a, b) => a + b) / activeDays).round();
         }
-        stepVals[i] = math.max(d.steps.toDouble(), hcDaySteps);
-      }
-
-      final activeDays = stepVals.where((v) => v > 0).length;
-      if (activeDays > 0) {
-        final totalPeriodSteps = stepVals.fold<double>(0, (a, b) => a + b);
-        stepsMetric = (totalPeriodSteps / activeDays).round();
-      }
-      if (withData.isNotEmpty) {
-        sleepMetric =
-            withData.fold<double>(0, (s, e) => s + e.sleep) / withData.length;
+        if (calList.isNotEmpty) {
+          caloriesMetric = (calList.reduce((a, b) => a + b) / calList.length).round();
+        }
+        if (actList.isNotEmpty) {
+          activeMinutesMetric = (actList.reduce((a, b) => a + b) / actList.length).round();
+        }
+        if (slpList.isNotEmpty) {
+          sleepMetric = slpList.reduce((a, b) => a + b) / slpList.length;
+        }
       }
     }
 
     String xLabel(int i) {
       if (isDay) return hourLabel(i);
       final d = addDays(sel.start, i);
-      if (sel.period == Period.week) return trDaysShort[d.weekday - 1];
+      if (isWeek) return trDaysShort[d.weekday - 1];
       return '${d.day}';
     }
 
-    final interval = isDay ? 6.0 : (sel.period == Period.week ? 1.0 : 5.0);
-    final barWidth = isDay ? 7.0 : (sel.period == Period.week ? 16.0 : 5.0);
-    final kcal = (bio.activeCalories != null && bio.activeCalories! > 0)
-        ? bio.activeCalories!.round()
-        : (stepsMetric * 0.04).round();
-    final activeMin = (stepsMetric / 100).round();
+    final interval = isDay ? 6.0 : (isWeek ? 1.0 : 5.0);
+    final barWidth = isDay ? 7.0 : (isWeek ? 16.0 : 5.0);
 
-    final infoText = bio.simulated
-        ? 'Saat verisi aktif değil (${bio.sourceLabel}). Adım verisi telefon sensöründen; '
-            'diğer metrikler yedek/simülasyon modundan sağlanıyor.'
-        : 'Canlı biyometrik veriler ${bio.sourceLabel} üzerinden okunuyor (Anlık nabız: ${bio.heartRate} bpm).';
+    final avgBadge = isDay
+        ? 'Günlük Ort.'
+        : (isWeek ? 'Haftalık Ort.' : 'Aylık Ort.');
+    final activityBadge = isDay
+        ? 'Günlük Toplam'
+        : (isWeek ? 'Haftalık Ort.' : 'Aylık Ort.');
+
+    final hrDisplay = !bio.connected
+        ? '0'
+        : (hr.isNotEmpty ? '${_avg(hr).round()}' : '${bio.heartRate}');
+    final stressAvg = !bio.connected
+        ? 0
+        : (stress.isNotEmpty ? _avg(stress).round() : bio.stress);
+    final stressDisplay = '$stressAvg';
+    final stressUnit = (bio.connected && stressAvg > 0)
+        ? '/ 100 (${HealthConnectWatchSource.stressCategory(stressAvg)})'
+        : '/ 100';
+    final tempDisplay = !bio.connected
+        ? '0.0'
+        : (temp.isNotEmpty
+            ? _avg(temp).toStringAsFixed(1)
+            : bio.bodyTemp.toStringAsFixed(1));
 
     return Scaffold(
       backgroundColor: p.background,
@@ -256,8 +251,10 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
             tooltip: 'Sağlık verilerini yenile',
             icon: Icon(Icons.sync, color: p.textPrimary),
             onPressed: () async {
-              await ref.read(stepsProvider.notifier).syncWithHealthConnect();
               await ref.read(biometricsProvider.notifier).refreshNow();
+              if (ref.read(biometricsProvider).connected) {
+                await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+              }
               if (!mounted) return;
               setState(() => _refreshNonce++);
             },
@@ -282,61 +279,126 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
               onPickDate: () => _pickDate(context, sel),
             ),
             const SizedBox(height: 12),
-            InfoNote(
-              icon: bio.simulated ? Icons.watch_off_outlined : Icons.watch_outlined,
-              text: infoText,
-            ),
+            if (!bio.connected)
+              AppCard(
+                color: p.primarySoft,
+                borderColor: p.primary.withValues(alpha: 0.35),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.watch_off_outlined, color: p.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Akıllı Saat Bağlı Değil',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Simülasyon verisi kapalıdır. Uyku, kalori, adım, nabız, aktif süre ve stres verilerinin geçmişiyle birlikte çekilmesi için akıllı saatinizi bağlayın.',
+                      style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          final ok =
+                              await ref.read(biometricsProvider.notifier).connectWatch();
+                          if (ok) {
+                            await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                          }
+                          if (!mounted) return;
+                          setState(() => _refreshNonce++);
+                        },
+                        icon: const Icon(Icons.watch),
+                        label: const Text('Akıllı Saat Bağla'),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              InfoNote(
+                icon: Icons.watch_outlined,
+                text:
+                    'Tüm veriler ${bio.sourceLabel} üzerinden geçmişiyle birlikte çekiliyor. Vücut sıcaklığı ve stres seviyesi saat verilerinden tahmini hesaplanır.',
+              ),
             const SizedBox(height: 16),
             _MetricCard(
               title: 'Kalp Atış Hızı',
+              badge: avgBadge,
               icon: Icons.favorite,
               color: Colors.redAccent,
-              value: !bio.simulated
-                  ? '${bio.heartRate}'
-                  : (hr.isEmpty ? '${bio.heartRate}' : '${_avg(hr).round()}'),
+              value: hrDisplay,
               unit: 'bpm',
               chart: TrendLineChart(
-                spots: hr, color: Colors.redAccent, maxX: maxX, interval: interval, xLabel: xLabel,
+                spots: hr,
+                color: Colors.redAccent,
+                maxX: maxX,
+                interval: interval,
+                xLabel: xLabel,
               ),
             ),
             const SizedBox(height: 16),
             _MetricCard(
-              title: 'Kalp Atış Değişkenliği (HRV)',
-              icon: Icons.monitor_heart,
-              color: Colors.green,
-              value: !bio.simulated
-                  ? '${bio.hrv}'
-                  : (hrv.isEmpty ? '${bio.hrv}' : '${_avg(hrv).round()}'),
-              unit: 'ms',
+              title: 'Stres Seviyesi',
+              subtitle: 'Tahmini (Saat Verisinden)',
+              badge: avgBadge,
+              icon: Icons.sentiment_satisfied_alt,
+              color: Colors.teal,
+              value: stressDisplay,
+              unit: stressUnit,
               chart: TrendLineChart(
-                spots: hrv, color: Colors.green, maxX: maxX, interval: interval, xLabel: xLabel, dots: true,
+                spots: stress,
+                color: Colors.teal,
+                maxX: maxX,
+                interval: interval,
+                xLabel: xLabel,
+                dots: true,
               ),
             ),
             const SizedBox(height: 16),
             _MetricCard(
               title: 'Vücut Sıcaklığı',
-              subtitle: 'Tahmini',
+              subtitle: 'Tahmini (Saat Verisinden)',
+              badge: avgBadge,
               icon: Icons.device_thermostat,
               color: Colors.blueAccent,
-              value: !bio.simulated
-                  ? bio.bodyTemp.toStringAsFixed(1)
-                  : (temp.isEmpty ? bio.bodyTemp.toStringAsFixed(1) : _avg(temp).toStringAsFixed(1)),
+              value: tempDisplay,
               unit: '°C',
               chart: TrendLineChart(
-                spots: temp, color: Colors.blueAccent, maxX: maxX, interval: interval, xLabel: xLabel,
-                dots: true, filled: true,
+                spots: temp,
+                color: Colors.blueAccent,
+                maxX: maxX,
+                interval: interval,
+                xLabel: xLabel,
+                dots: true,
+                filled: true,
               ),
             ),
             const SizedBox(height: 16),
             _MetricCard(
               title: 'Aktivite Seviyesi',
+              badge: activityBadge,
               icon: Icons.directions_run,
               color: Colors.purpleAccent,
               value: formatInt(stepsMetric),
               unit: isDay ? 'adım' : 'adım / gün',
               chart: TrendBarChart(
-                values: stepVals, color: Colors.purpleAccent, interval: interval,
-                xLabel: xLabel, barWidth: barWidth,
+                values: stepVals,
+                color: Colors.purpleAccent,
+                interval: interval,
+                xLabel: xLabel,
+                barWidth: barWidth,
               ),
             ),
             const SizedBox(height: 16),
@@ -344,16 +406,42 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
               minItemWidth: 120,
               maxColumns: 4,
               children: [
-                _SummaryTile(Icons.directions_walk, Colors.green, isDay ? 'Adım' : 'Adım (ort.)', formatInt(stepsMetric), 'adım'),
+                _SummaryTile(
+                  Icons.directions_walk,
+                  Colors.green,
+                  isDay
+                      ? 'Günlük Adım'
+                      : (isWeek ? 'Haftalık Ort. Adım' : 'Aylık Ort. Adım'),
+                  formatInt(stepsMetric),
+                  isDay ? 'adım' : 'adım / gün',
+                ),
                 _SummaryTile(
                   Icons.local_fire_department,
                   Colors.orange,
-                  bio.activeCalories != null ? 'Kalori (HC)' : 'Kalori (tahmini)',
-                  '$kcal',
-                  'kcal',
+                  isDay
+                      ? 'Günlük Kalori'
+                      : (isWeek ? 'Haftalık Ort. Kalori' : 'Aylık Ort. Kalori'),
+                  '$caloriesMetric',
+                  isDay ? 'kcal' : 'kcal / gün',
                 ),
-                _SummaryTile(Icons.schedule, Colors.blue, 'Aktif Süre', '$activeMin', 'dk'),
-                _SummaryTile(Icons.bed, Colors.purple, 'Uyku (sim.)', sleepMetric.toStringAsFixed(1), 'saat'),
+                _SummaryTile(
+                  Icons.schedule,
+                  Colors.blue,
+                  isDay
+                      ? 'Aktif Süre'
+                      : (isWeek ? 'Haftalık Ort. Aktif' : 'Aylık Ort. Aktif'),
+                  '$activeMinutesMetric',
+                  isDay ? 'dk' : 'dk / gün',
+                ),
+                _SummaryTile(
+                  Icons.bed,
+                  Colors.purple,
+                  isDay
+                      ? 'Uyku'
+                      : (isWeek ? 'Haftalık Ort. Uyku' : 'Aylık Ort. Uyku'),
+                  sleepMetric.toStringAsFixed(1),
+                  isDay ? 'saat' : 'saat / gün',
+                ),
               ],
             ),
             const SizedBox(height: 24),
@@ -367,6 +455,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
 class _MetricCard extends StatelessWidget {
   final String title;
   final String? subtitle;
+  final String badge;
   final IconData icon;
   final Color color;
   final String value;
@@ -376,6 +465,7 @@ class _MetricCard extends StatelessWidget {
   const _MetricCard({
     required this.title,
     this.subtitle,
+    required this.badge,
     required this.icon,
     required this.color,
     required this.value,
@@ -395,7 +485,7 @@ class _MetricCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.14),
+                  color: color.withValues(alpha: 0.14),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(icon, color: color, size: 22),
@@ -420,7 +510,7 @@ class _MetricCard extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: color.withOpacity(0.12),
+                          color: color.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -437,7 +527,7 @@ class _MetricCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text('Ortalama', style: TextStyle(fontSize: 11, color: p.textSecondary)),
+              Text(badge, style: TextStyle(fontSize: 11, color: p.textSecondary)),
             ],
           ),
           const SizedBox(height: 12),
@@ -482,9 +572,9 @@ class _SummaryTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.10),
+        color: color.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.30)),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../services/auth_service.dart';
-import '../utils/constants.dart';
+import '../utils/app_theme.dart';
+import '../widgets/auth_widgets.dart';
 import 'main_screen.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -15,112 +18,117 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _isLoading = false;
-  bool _obscurePassword = true; // Şifrenin gizli/açık durumunu tutar
 
-  void _login() async {
-    if (_emailController.text.isEmpty || _passwordController.text.isEmpty) return;
-    
-    setState(() => _isLoading = true);
-    final authService = ref.read(authServiceProvider);
-    final result = await authService.signIn(
-      email: _emailController.text.trim(),
-      password: _passwordController.text.trim(),
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _snack(String text, {Color color = Colors.red}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), backgroundColor: color),
     );
+  }
+
+  Future<void> _login() async {
+    if (_emailController.text.trim().isEmpty || _passwordController.text.isEmpty) {
+      _snack('E-posta ve şifrenizi girin.', color: Colors.orange);
+      return;
+    }
+    setState(() => _isLoading = true);
+    final result = await ref.read(authServiceProvider).signIn(
+          email: _emailController.text.trim(),
+          password: _passwordController.text.trim(),
+        );
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (result == "Başarılı") {
-      if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const MainScreen()));
+    if (result == 'Başarılı') {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const MainScreen()),
+        (route) => false,
+      );
     } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result), backgroundColor: Colors.red));
+      _snack(result);
     }
   }
 
-  void _resetPassword() async {
+  Future<void> _resetPassword() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Lütfen önce e-posta adresinizi yukarıya girin."), backgroundColor: Colors.orange),
-      );
+      _snack('Lütfen önce e-posta adresinizi yukarıya girin.', color: Colors.orange);
       return;
     }
-
-    final authService = ref.read(authServiceProvider);
-    final result = await authService.resetPassword(email: email);
-
+    final result = await ref.read(authServiceProvider).resetPassword(email: email);
     if (!mounted) return;
-    if (result == "Başarılı") {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Şifre sıfırlama bağlantısı e-postanıza gönderildi."), backgroundColor: Colors.green),
-      );
+    if (result == 'Başarılı') {
+      _snack('Şifre sıfırlama bağlantısı e-postanıza gönderildi.', color: Colors.green);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result), backgroundColor: Colors.red));
+      _snack(result);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Giriş Yap', style: TextStyle(color: Colors.white)), 
-        backgroundColor: AppColors.primaryGreen,
-        iconTheme: const IconThemeData(color: Colors.white),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
+    final p = context.palette;
+    return AuthScaffold(
+      title: 'Giriş Yap',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Center(child: AuthLogo(icon: Icons.lock_outline)),
+          const SizedBox(height: 28),
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'E-Posta', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 16),
+          PasswordField(
+            controller: _passwordController,
+            textInputAction: TextInputAction.done,
+            onSubmitted: _login,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _resetPassword,
+              child: Text('Şifremi Unuttum', style: TextStyle(color: p.primary)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton(
+            onPressed: _isLoading ? null : _login,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 50),
+              padding: const EdgeInsets.all(16),
+            ),
+            child: _isLoading
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Giriş Yap', style: TextStyle(fontSize: 16)),
+          ),
+          const SizedBox(height: 16),
+          Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(height: 40),
-              const Icon(Icons.lock_outline, size: 80, color: AppColors.primaryGreen),
-              const SizedBox(height: 32),
-              TextField(
-                controller: _emailController,
-                decoration: const InputDecoration(labelText: 'E-Posta', border: OutlineInputBorder()),
-                keyboardType: TextInputType.emailAddress,
+              Flexible(
+                child: Text('Hesabın yok mu?', style: TextStyle(color: p.textSecondary)),
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _passwordController,
-                obscureText: _obscurePassword, // State'e bağlandı
-                decoration: InputDecoration(
-                  labelText: 'Şifre', 
-                  border: const OutlineInputBorder(),
-                  // Göz ikonu butonu
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
-                    onPressed: () {
-                      setState(() {
-                        _obscurePassword = !_obscurePassword;
-                      });
-                    },
-                  ),
+              TextButton(
+                onPressed: () => Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RegisterScreen()),
                 ),
+                child: Text('Kayıt Ol', style: TextStyle(color: p.primary, fontWeight: FontWeight.w600)),
               ),
-              // Şifremi Unuttum Butonu
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _resetPassword,
-                  child: const Text('Şifremi Unuttum', style: TextStyle(color: AppColors.primaryGreen)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _isLoading
-                  ? const CircularProgressIndicator()
-                  : ElevatedButton(
-                      onPressed: _login,
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 50),
-                        padding: const EdgeInsets.all(16),
-                      ),
-                      child: const Text('Giriş Yap', style: TextStyle(fontSize: 16)),
-                    ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

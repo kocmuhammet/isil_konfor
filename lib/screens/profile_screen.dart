@@ -15,6 +15,7 @@ import '../providers/user_provider.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_theme.dart';
+import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
 import 'feedback_screen.dart';
@@ -297,7 +298,7 @@ class ProfileScreen extends ConsumerWidget {
       ),
       body: userAsync.when(
         loading: () => Center(child: CircularProgressIndicator(color: p.primary)),
-        error: (err, stack) => Center(child: Text('Bir hata oluştu: $err')),
+        error: (err, stack) => Center(child: Text(friendlyError(err))),
         data: (user) {
           if (user == null) {
             return Center(
@@ -455,7 +456,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 20),
 
-                // Giyilebilir Cihaz / Veri Kaynağı (Saatli & Saatsiz Hibrit Mod)
+   // Akıllı Saat ve Veri Kaynağı
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -466,7 +467,7 @@ class ProfileScreen extends ConsumerWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Akıllı Saat ve Veri Modu',
+                              'Akıllı Saat Bağlantısı',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
@@ -478,32 +479,35 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        bio.simulated
-                            ? 'Şu an saat bağlı değil; uygulama telefon adım sensörü ve konfor geri bildirimlerinle çalışır. Redmi Watch 5 Lite kullanıyorsan Mi Fitness > Health Connect üzerinden eşitleyebilirsin.'
-                            : 'Bağlı kaynak: ${bio.sourceLabel} · Son nabız: ${bio.heartRate} bpm.',
+                        !bio.connected
+                            ? 'Akıllı saat bağlı değil; tüm sağlık verileri 0 olarak gösterilir. Uyku, kalori, adım, nabız, aktif süre ve HRV verilerini geçmişiyle çekmek için saatinizi bağlayın.'
+                            : 'Bağlı kaynak: ${bio.sourceLabel} · Son nabız: ${bio.heartRate} bpm · Uyku: ${bio.sleepHours.toStringAsFixed(1)} sa.',
                         style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
-                        child: OutlinedButton.icon(
+                        child: ElevatedButton.icon(
                           onPressed: () async {
-                            final ok = await ref.read(biometricsProvider.notifier).connectWatch();
-                            await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                            final ok =
+                                await ref.read(biometricsProvider.notifier).connectWatch();
+                            if (ok) {
+                              await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                            }
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
                                   ok
-                                      ? 'Health Connect izinleri güncellendi ve veriler eşitlendi.'
-                                      : 'Health Connect izni verilmedi veya güncel saat verisi bulunamadı.',
+                                      ? 'Akıllı saat bağlandı ve tüm veriler Health Connect üzerinden eşitlendi.'
+                                      : 'Health Connect izni verilmedi.',
                                 ),
                               ),
                             );
                           },
-                          icon: const Icon(Icons.sync),
+                          icon: const Icon(Icons.watch),
                           label: Text(
-                            bio.simulated ? 'Saat Bağla (Health Connect İzni)' : 'Saat Verisini Eşitle',
+                            !bio.connected ? 'Akıllı Saat Bağla' : 'Saat Verilerini Eşitle',
                           ),
                         ),
                       ),
@@ -737,7 +741,7 @@ class ProfileScreen extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf yüklenemedi: $e')),
+          SnackBar(content: Text('Fotoğraf yüklenemedi: ${friendlyError(e)}')),
         );
       }
     }
@@ -770,7 +774,9 @@ class ProfileScreen extends ConsumerWidget {
       await ref.read(firestoreServiceProvider).updateFields(user.uid, {'name': newName});
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ad kaydedilemedi: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ad kaydedilemedi: ${friendlyError(e)}')),
+        );
       }
     }
   }
