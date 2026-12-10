@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/weather_model.dart';
-import '../providers/feedback_provider.dart';
 import '../providers/health_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/settings_provider.dart';
+import '../providers/steps_provider.dart';
+import '../providers/thermal_ml_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
-import '../providers/settings_provider.dart';
 
 class RecommendationsScreen extends ConsumerWidget {
   const RecommendationsScreen({super.key});
@@ -32,11 +33,10 @@ class RecommendationsScreen extends ConsumerWidget {
           child: Text(
             '1) Etkin sıcaklık: Hava servisinin hissedilen sıcaklığı (nem ve rüzgar etkisini içerir) '
             'kullanılır. Nabzınız yüksekse vücut ısı üretimi arttığı için etkin sıcaklık yükseltilir.\n\n'
-            '2) Konfor skoru: 22 °C ideal kabul edilir (ASHRAE 55 konfor bölgesi mantığı). '
-            'Etkin sıcaklık idealden uzaklaştıkça skor düşer; yüksek UV, kötü hava kalitesi ve yağış '
-            'ek puan kırar.\n\n'
+            '2) Konfor skoru ve ML uyarlaması: 21.5 °C ideal kabul edilir (ASHRAE 55 PMV mantığı) ve '
+            'verdiğiniz konfor geri bildirimleriyle eğitilen çevrimiçi regresyon modeli kişisel sapmayı ayarlar.\n\n'
             '3) Kıyafet: Etkin sıcaklık aralığına göre katman ve aksesuar seçilir.\n\n'
-            'Not: Akıllı saat verileri şimdilik simülasyondur. Bu bir sağlık tavsiyesi değildir.',
+            'Not: Bu bir tıbbi tavsiye değildir.',
             style: TextStyle(height: 1.4),
           ),
         ),
@@ -52,7 +52,20 @@ class RecommendationsScreen extends ConsumerWidget {
     final p = context.palette;
     final weatherAsync = ref.watch(weatherProvider);
     final bio = ref.watch(biometricsProvider);
+    final stepsState = ref.watch(stepsProvider);
+    final personalOffset = ref.watch(personalOffsetProvider);
+    final mlModel = ref.watch(thermalMlProvider);
     final weather = weatherAsync.valueOrNull;
+
+    final mlAdj = weather == null
+        ? 0.0
+        : mlModel.predictAdjustment(
+            temperatureC: weather.temperature,
+            humidity: weather.humidity,
+            windSpeedMs: weather.windSpeed,
+            heartRate: bio.heartRate,
+            dailySteps: stepsState.steps,
+          );
 
     return Scaffold(
       backgroundColor: p.background,
@@ -92,11 +105,17 @@ class RecommendationsScreen extends ConsumerWidget {
                   child: Center(child: CircularProgressIndicator(color: p.primary)),
                 )
               else
-                ..._buildContent(context, p, weather, ComfortService.evaluate(
+                ..._buildContent(
+                  context,
+                  p,
                   weather,
-                  heartRate: bio.heartRate,
-                  personalOffset: ref.watch(personalOffsetProvider),
-                )),
+                  ComfortService.evaluate(
+                    weather,
+                    heartRate: bio.heartRate,
+                    personalOffset: personalOffset,
+                    mlAdjustment: mlAdj,
+                  ),
+                ),
               const SizedBox(height: 24),
             ],
           ),

@@ -1,10 +1,12 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/comfort_service.dart';
 import '../services/firestore_service.dart';
 import 'health_provider.dart';
 import 'settings_provider.dart';
 import 'steps_provider.dart';
+import 'thermal_ml_provider.dart';
 import 'weather_provider.dart';
 
 /// (voteDeğeri, emoji, kısaEtiket)
@@ -28,10 +30,26 @@ Future<bool> submitFeedback(
 
   final bio = ref.read(biometricsProvider);
   final steps = ref.read(stepsProvider).steps;
+  final currentOffset = ref.read(personalOffsetProvider);
+
+  final baseEval = ComfortService.evaluate(
+    weather,
+    heartRate: bio.heartRate,
+    personalOffset: currentOffset,
+  );
+  await ref.read(thermalMlProvider.notifier).trainSample(
+        temperatureC: weather.temperature,
+        humidity: weather.humidity,
+        windSpeedMs: weather.windSpeed,
+        heartRate: bio.heartRate,
+        dailySteps: steps,
+        userVote: vote,
+        basePmv: baseEval.pmv,
+      );
+
   final uid = FirebaseAuth.instance.currentUser?.uid;
 
-  // vote (-2..+2) değerini PMV kalibrasyon ofsetine (-0.45..+0.45) dönüştürür.
-  final currentOffset = ref.read(personalOffsetProvider);
+  // vote (-2..+2) değerini PMV kalibrasyon ofsetine (-0.6..+0.6) dönüştürür.
   final nextOffset = (currentOffset * 0.7 + (vote * 0.18) * 0.3).clamp(-0.6, 0.6);
   ref.read(personalOffsetProvider.notifier).set(double.parse(nextOffset.toStringAsFixed(3)));
 

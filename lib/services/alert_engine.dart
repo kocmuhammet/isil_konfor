@@ -1,4 +1,3 @@
-// lib/services/alert_engine.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/weather_model.dart';
@@ -12,11 +11,13 @@ class AlertEngine {
     required WeatherModel weather,
     required int heartRate,
     double personalOffset = 0.0,
+    double mlAdjustment = 0.0,
   }) async {
     final advice = ComfortService.evaluate(
       weather,
       heartRate: heartRate,
       personalOffset: personalOffset,
+      mlAdjustment: mlAdjustment,
     );
 
     if (advice.riskLevel == RiskLevel.high && _lastAlertedLevel != RiskLevel.high) {

@@ -65,12 +65,14 @@ class ComfortAdvice {
 class ComfortService {
   static ComfortAdvice evaluate(
     WeatherModel weather, {
-    int heartRate = 75,
+    int heartRate = 72,
     double personalOffset = 0.0,
+    double mlAdjustment = 0.0,
   }) {
     final hrFactor = ((heartRate - 72) / 55.0).clamp(-0.45, 0.75);
     final baseTemp = weather.feelsLike;
-    final rawPmv = ((baseTemp - 21.5) / 4.2) + hrFactor * 0.45 + personalOffset;
+    final rawPmv =
+        ((baseTemp - 21.5) / 4.2) + hrFactor * 0.45 + personalOffset + mlAdjustment;
     final pmv = rawPmv.clamp(-3.0, 3.0);
 
     final score = (100 - (pmv.abs() * 34)).round().clamp(5, 100);
@@ -157,7 +159,7 @@ class ComfortService {
     } else if (pmv > 0.8) {
       headline = 'Hafif ve nefes alan kıyafet seçin';
       reason =
-          'Hissedilen sıcaklık ${baseTemp.round()}°C, nem %${weather.humidity} ve nabız $heartRate bpm; terleme ve ısı yükünü azaltacak seçimler uygundur.';
+          'Hissedilen sıcaklık ${baseTemp.round()}°C, nem \%${weather.humidity} ve nabız $heartRate bpm; terleme ve ısı yükünü azaltacak seçimler uygundur.';
       outfits = const [
         OutfitItem(
           category: 'Üst Katman',

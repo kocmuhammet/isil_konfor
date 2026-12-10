@@ -8,6 +8,7 @@ import '../providers/health_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/steps_provider.dart';
+import '../providers/thermal_ml_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/weather_provider.dart';
 import '../services/comfort_service.dart';
@@ -62,10 +63,21 @@ class HomeScreen extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final profileName = ref.watch(userStreamProvider).valueOrNull?.name;
     final personalOffset = ref.watch(personalOffsetProvider);
+    final mlModel = ref.watch(thermalMlProvider);
 
     final weather = weatherAsync.valueOrNull;
     final isLoading = weatherAsync.isLoading;
     final aqi = weather?.aqi;
+
+    final mlAdj = weather == null
+        ? 0.0
+        : mlModel.predictAdjustment(
+            temperatureC: weather.temperature,
+            humidity: weather.humidity,
+            windSpeedMs: weather.windSpeed,
+            heartRate: bio.heartRate,
+            dailySteps: stepsState.steps,
+          );
 
     return Scaffold(
       backgroundColor: p.background,
@@ -275,6 +287,7 @@ class HomeScreen extends ConsumerWidget {
                       weather,
                       heartRate: bio.heartRate,
                       personalOffset: personalOffset,
+                      mlAdjustment: mlAdj,
                     ),
                     p,
                   ),
