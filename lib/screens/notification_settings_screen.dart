@@ -21,6 +21,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
   bool? _allowed;
   bool? _exactAllowed;
   int _pendingCount = 0;
+  NotificationMetrics? _metrics;
 
   @override
   void initState() {
@@ -32,11 +33,13 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     final ok = await NotificationService.instance.hasPermission();
     final exact = await NotificationService.instance.canScheduleExactAlarms();
     final pending = await NotificationService.instance.pendingRequests();
+    final metrics = await NotificationService.instance.getMetrics();
     if (!mounted) return;
     setState(() {
       _allowed = ok;
       _exactAllowed = exact;
       _pendingCount = pending.length;
+      _metrics = metrics;
     });
   }
 
@@ -76,6 +79,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
       channel: NotificationService.alertChannel,
       payload: 'recommendations',
     );
+    await _checkStatus();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -99,9 +103,28 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     );
   }
 
+  Future<void> _resetMetrics() async {
+    await NotificationService.instance.resetMetrics();
+    await _checkStatus();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Bildirim metrikleri sıfırlandı.')),
+    );
+  }
+
+  String _formatIso(String? iso) {
+    if (iso == null || iso.isEmpty) return '-';
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return iso;
+    final h = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} $h:$min';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final m = _metrics;
 
     Widget tile(
       String title,
@@ -220,6 +243,45 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                     '14:00 ve 20:00 hatırlatması: nasıl hissediyorsun?',
                     notifFeedbackProvider,
                     reschedule: true,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Bildirim Metrikleri',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _resetMetrics,
+                        child: const Text('Sıfırla'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Gösterilen: ${m?.shownCount ?? 0}  •  '
+                    'Zamanlanan: ${m?.scheduledCount ?? 0}  •  '
+                    'Dokunulan: ${m?.tappedCount ?? 0}',
+                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'İzin engeli: ${m?.blockedByPermissionCount ?? 0}  •  '
+                    'Son gösterim: ${_formatIso(m?.lastShownAtIso)}  •  '
+                    'Son dokunuş: ${_formatIso(m?.lastTappedAtIso)}',
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
                   ),
                 ],
               ),

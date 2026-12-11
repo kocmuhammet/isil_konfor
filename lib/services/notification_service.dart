@@ -1,10 +1,46 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+
+/// Kalıcı bildirim metrikleri anlık görüntüsü.
+class NotificationMetrics {
+  const NotificationMetrics({
+    required this.shownCount,
+    required this.scheduledCount,
+    required this.tappedCount,
+    required this.blockedByPermissionCount,
+    required this.byChannelShown,
+    required this.byPayloadTapped,
+    required this.lastShownAtIso,
+    required this.lastTappedAtIso,
+  });
+
+  final int shownCount;
+  final int scheduledCount;
+  final int tappedCount;
+  final int blockedByPermissionCount;
+  final Map<String, int> byChannelShown;
+  final Map<String, int> byPayloadTapped;
+  final String? lastShownAtIso;
+  final String? lastTappedAtIso;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'shownCount': shownCount,
+        'scheduledCount': scheduledCount,
+        'tappedCount': tappedCount,
+        'blockedByPermissionCount': blockedByPermissionCount,
+        'byChannelShown': byChannelShown,
+        'byPayloadTapped': byPayloadTapped,
+        'lastShownAtIso': lastShownAtIso,
+        'lastTappedAtIso': lastTappedAtIso,
+      };
+}
 
 /// Yerel bildirimler: günlük özet, geri bildirim hatırlatmaları ve anlık uyarılar.
 ///
@@ -19,6 +55,16 @@ class NotificationService {
   bool _ready = false;
   String? _pending;
 
+  // SharedPreferences metrik anahtarları
+  static const String _kShownCount = 'notif_metric_shown_count';
+  static const String _kScheduledCount = 'notif_metric_scheduled_count';
+  static const String _kTappedCount = 'notif_metric_tapped_count';
+  static const String _kBlockedCount = 'notif_metric_blocked_count';
+  static const String _kLastShownAt = 'notif_metric_last_shown_at';
+  static const String _kLastTappedAt = 'notif_metric_last_tapped_at';
+  static const String _kChannelPrefix = 'notif_metric_ch_';
+  static const String _kPayloadPrefix = 'notif_metric_pl_';
+
   /// Bildirime dokunulunca çağrılır (payload: 'feedback' | 'recommendations').
   void Function(String payload)? onTap;
 
@@ -28,6 +74,7 @@ class NotificationService {
   static const int scheduledTestId = 199;
 
   static const String _icon = 'ic_stat_isil';
+  static const String _fallbackIcon = '@mipmap/launcher_icon';
 
   static const AndroidNotificationDetails dailyChannel = AndroidNotificationDetails(
     'daily_v2',
@@ -62,30 +109,15 @@ class NotificationService {
     // Uygulama Türkiye odaklı: sabit saat dilimi (UTC+3, yaz/kış saati yok).
     tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
 
-    await _plugin.initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings(_icon),
-        iOS: DarwinInitializationSettings(
-          requestAlertPermission: false,
-          requestBadgePermission: false,
-          requestSoundPermission: false,
-        ),
-      ),
-      onDidReceiveNotificationResponse: (response) {
-        final payload = response.payload;
-        if (payload == null) return;
-        final cb = onTap;
-        if (cb != null) {
-          cb(payload);
-        } else {
-          _pending = payload;
-        }
-      },
-    );
+    try {
+      await _initialize(_icon);
+    } on PlatformException {
+      await _initialize(_fallbackIcon);
+    }
 
     if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       if (android != null) {
         for (final ch in const [dailyChannel, alertChannel, feedbackChannel]) {
           await android.createNotificationChannel(
@@ -103,6 +135,113 @@ class NotificationService {
     _ready = true;
   }
 
+  Future<void> _initialize(String icon) async {
+    await _plugin.initialize(
+      settings: InitializationSettings(
+        android: AndroidInitializationSettings(icon),
+        iOS: const DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
+      ),
+      onDidReceiveNotificationResponse: (response) {
+        final payload = response.payload;
+        if (payload == null || payload.isEmpty) return;
+        unawaited(_recordTap(payload));
+        final cb = onTap;
+        if (cb != null) {
+          cb(payload);
+        } else {
+          _pending = payload;
+        }
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Metrikler
+  // ---------------------------------------------------------------
+  Future<void> _recordShown(String channelId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final total = (prefs.getInt(_kShownCount) ?? 0) + 1;
+    final chKey = '$_kChannelPrefix$channelId';
+    final chCount = (prefs.getInt(chKey) ?? 0) + 1;
+    await prefs.setInt(_kShownCount, total);
+    await prefs.setInt(chKey, chCount);
+    await prefs.setString(_kLastShownAt, DateTime.now().toIso8601String());
+  }
+
+  Future<void> _recordScheduled([int count = 1]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final total = (prefs.getInt(_kScheduledCount) ?? 0) + count;
+    await prefs.setInt(_kScheduledCount, total);
+  }
+
+  Future<void> _recordBlocked() async {
+    final prefs = await SharedPreferences.getInstance();
+    final total = (prefs.getInt(_kBlockedCount) ?? 0) + 1;
+    await prefs.setInt(_kBlockedCount, total);
+  }
+
+  Future<void> _recordTap(String payload) async {
+    final prefs = await SharedPreferences.getInstance();
+    final total = (prefs.getInt(_kTappedCount) ?? 0) + 1;
+    final plKey = '$_kPayloadPrefix$payload';
+    final plCount = (prefs.getInt(plKey) ?? 0) + 1;
+    await prefs.setInt(_kTappedCount, total);
+    await prefs.setInt(plKey, plCount);
+    await prefs.setString(_kLastTappedAt, DateTime.now().toIso8601String());
+  }
+
+  /// Kaydedilmiş bildirim metriklerini döndürür.
+  Future<NotificationMetrics> getMetrics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final byChannelShown = <String, int>{};
+    final byPayloadTapped = <String, int>{};
+
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith(_kChannelPrefix)) {
+        byChannelShown[key.substring(_kChannelPrefix.length)] = prefs.getInt(key) ?? 0;
+      } else if (key.startsWith(_kPayloadPrefix)) {
+        byPayloadTapped[key.substring(_kPayloadPrefix.length)] = prefs.getInt(key) ?? 0;
+      }
+    }
+
+    return NotificationMetrics(
+      shownCount: prefs.getInt(_kShownCount) ?? 0,
+      scheduledCount: prefs.getInt(_kScheduledCount) ?? 0,
+      tappedCount: prefs.getInt(_kTappedCount) ?? 0,
+      blockedByPermissionCount: prefs.getInt(_kBlockedCount) ?? 0,
+      byChannelShown: byChannelShown,
+      byPayloadTapped: byPayloadTapped,
+      lastShownAtIso: prefs.getString(_kLastShownAt),
+      lastTappedAtIso: prefs.getString(_kLastTappedAt),
+    );
+  }
+
+  /// Tüm bildirim metriklerini sıfırlar.
+  Future<void> resetMetrics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final keysToRemove = <String>[
+      _kShownCount,
+      _kScheduledCount,
+      _kTappedCount,
+      _kBlockedCount,
+      _kLastShownAt,
+      _kLastTappedAt,
+      ...prefs.getKeys().where(
+            (k) => k.startsWith(_kChannelPrefix) || k.startsWith(_kPayloadPrefix),
+          ),
+    ];
+    for (final k in keysToRemove) {
+      await prefs.remove(k);
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // İzin ve yönlendirme
+  // ---------------------------------------------------------------
   /// UI hazır olmadan gelen dokunuş varsa bir kez döndürür.
   String? takePending() {
     final p = _pending;
@@ -115,7 +254,11 @@ class NotificationService {
     if (!_ready) await init();
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details != null && details.didNotificationLaunchApp) {
-      return details.notificationResponse?.payload;
+      final payload = details.notificationResponse?.payload;
+      if (payload != null && payload.isNotEmpty) {
+        unawaited(_recordTap(payload));
+      }
+      return payload;
     }
     return null;
   }
@@ -124,8 +267,8 @@ class NotificationService {
     final granted = (await Permission.notification.status).isGranted;
     if (!granted) return false;
     if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       final enabled = await android?.areNotificationsEnabled();
       if (enabled == false) return false;
     }
@@ -136,8 +279,8 @@ class NotificationService {
     if (!_ready) await init();
     final status = await Permission.notification.request();
     if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await android?.requestNotificationsPermission();
     }
     return status.isGranted || await hasPermission();
@@ -145,18 +288,21 @@ class NotificationService {
 
   Future<bool> canScheduleExactAlarms() async {
     if (!Platform.isAndroid) return true;
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     return (await android?.canScheduleExactNotifications()) ?? false;
   }
 
   Future<bool> requestExactAlarmsPermission() async {
     if (!Platform.isAndroid) return true;
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     return (await android?.requestExactAlarmsPermission()) ?? false;
   }
 
+  // ---------------------------------------------------------------
+  // Gösterim ve zamanlama
+  // ---------------------------------------------------------------
   /// Anında bildirim gösterir. İzin yoksa göstermez ve false döner.
   Future<bool> show({
     required int id,
@@ -166,7 +312,10 @@ class NotificationService {
     String? payload,
   }) async {
     if (!_ready) await init();
-    if (!await hasPermission()) return false;
+    if (!await hasPermission()) {
+      await _recordBlocked();
+      return false;
+    }
     await _plugin.show(
       id: id,
       title: title,
@@ -174,8 +323,32 @@ class NotificationService {
       notificationDetails: NotificationDetails(android: channel),
       payload: payload,
     );
+    await _recordShown(channel.channelId);
     return true;
   }
+
+  /// Eski sürümlerle uyumluluk için anlık uyarı gönderim yardımcısı.
+  Future<bool> showNotification({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) =>
+      show(
+        id: id,
+        title: title,
+        body: body,
+        channel: alertChannel,
+        payload: payload,
+      );
+
+  static Future<bool> showInstant({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) =>
+      instance.showNotification(id: id, title: title, body: body, payload: payload);
 
   Future<void> _scheduleDaily({
     required int id,
@@ -206,6 +379,7 @@ class NotificationService {
         matchDateTimeComponents: DateTimeComponents.time,
         payload: payload,
       );
+      await _recordScheduled();
     } catch (_) {
       if (useExact) {
         // Tam zamanlı alarm izni reddedildiyse inexact moda güvenli düşüş
@@ -219,14 +393,18 @@ class NotificationService {
           matchDateTimeComponents: DateTimeComponents.time,
           payload: payload,
         );
+        await _recordScheduled();
       }
     }
   }
 
-  /// Zamanlı bildirim sisteminin cihazda çalıştığını doğrulamak için 10 sn test kurar.
+  /// Zamanlı bildirim sisteminin cihazda çalıştığını doğrulamak için test kurar.
   Future<bool> scheduleTestInSeconds(int seconds) async {
     if (!_ready) await init();
-    if (!await hasPermission()) return false;
+    if (!await hasPermission()) {
+      await _recordBlocked();
+      return false;
+    }
     final useExact = await canScheduleExactAlarms();
     final when = tz.TZDateTime.now(tz.local).add(Duration(seconds: seconds));
 
@@ -242,6 +420,7 @@ class NotificationService {
             : AndroidScheduleMode.inexactAllowWhileIdle,
         payload: 'recommendations',
       );
+      await _recordScheduled();
       return true;
     } catch (_) {
       await _plugin.zonedSchedule(
@@ -253,6 +432,7 @@ class NotificationService {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         payload: 'recommendations',
       );
+      await _recordScheduled();
       return true;
     }
   }
@@ -271,6 +451,9 @@ class NotificationService {
   Future<void> applySchedule({required bool daily, required bool feedback}) async {
     if (!_ready) await init();
     final allowed = await hasPermission();
+    if (!allowed && (daily || feedback)) {
+      await _recordBlocked();
+    }
     final useExact = await canScheduleExactAlarms();
 
     if (daily && allowed) {
@@ -314,4 +497,15 @@ class NotificationService {
       await cancel(feedbackEveningId);
     }
   }
+
+  /// Kayıtlı SharedPreferences tercihlerine göre zamanlamayı yeniden kurar.
+  Future<void> rescheduleAllNotifications() async {
+    final prefs = await SharedPreferences.getInstance();
+    await applySchedule(
+      daily: prefs.getBool('notif_daily') ?? true,
+      feedback: prefs.getBool('notif_feedback') ?? true,
+    );
+  }
+
+  static Future<void> rescheduleAll() => instance.rescheduleAllNotifications();
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/weather_model.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/health_provider.dart';
 import '../providers/settings_provider.dart';
@@ -10,6 +11,31 @@ import '../providers/thermal_ml_provider.dart';
 import '../providers/weather_provider.dart';
 import 'comfort_service.dart';
 import 'notification_service.dart';
+
+/// Uyarı motoru metrikleri anlık görüntüsü.
+class AlertEngineMetrics {
+  const AlertEngineMetrics({
+    required this.sentCount,
+    required this.suppressedByCooldownCount,
+    required this.suppressedByPermissionCount,
+    required this.byAlertKeySent,
+    required this.lastSentAtIso,
+  });
+
+  final int sentCount;
+  final int suppressedByCooldownCount;
+  final int suppressedByPermissionCount;
+  final Map<String, int> byAlertKeySent;
+  final String? lastSentAtIso;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'sentCount': sentCount,
+        'suppressedByCooldownCount': suppressedByCooldownCount,
+        'suppressedByPermissionCount': suppressedByPermissionCount,
+        'byAlertKeySent': byAlertKeySent,
+        'lastSentAtIso': lastSentAtIso,
+      };
+}
 
 /// Uygulama çalışırken (ön/arka plan) hava, konfor riski ve nabız verisini izleyip
 /// gerektiğinde uyarı bildirimi gönderir. Aynı uyarı, bekleme süresi dolmadan
@@ -24,6 +50,69 @@ class AlertEngine {
   Timer? _first;
   late final Timer _timer;
 
+  static const String _kSentCount = 'alert_metric_sent_count';
+  static const String _kCooldownCount = 'alert_metric_cooldown_count';
+  static const String _kPermissionBlockedCount = 'alert_metric_perm_blocked_count';
+  static const String _kLastSentAt = 'alert_metric_last_sent_at';
+  static const String _kKeyPrefix = 'alert_metric_key_';
+
+  Future<void> _recordSent(String key) async {
+    final prefs = _ref.read(sharedPreferencesProvider);
+    final total = (prefs.getInt(_kSentCount) ?? 0) + 1;
+    final k = '$_kKeyPrefix$key';
+    final keyCount = (prefs.getInt(k) ?? 0) + 1;
+    await prefs.setInt(_kSentCount, total);
+    await prefs.setInt(k, keyCount);
+    await prefs.setString(_kLastSentAt, DateTime.now().toIso8601String());
+  }
+
+  Future<void> _recordCooldown() async {
+    final prefs = _ref.read(sharedPreferencesProvider);
+    final total = (prefs.getInt(_kCooldownCount) ?? 0) + 1;
+    await prefs.setInt(_kCooldownCount, total);
+  }
+
+  Future<void> _recordPermissionBlocked() async {
+    final prefs = _ref.read(sharedPreferencesProvider);
+    final total = (prefs.getInt(_kPermissionBlockedCount) ?? 0) + 1;
+    await prefs.setInt(_kPermissionBlockedCount, total);
+  }
+
+  /// Kayıtlı uyarı motoru metriklerini döndürür.
+  AlertEngineMetrics getMetrics() {
+    final prefs = _ref.read(sharedPreferencesProvider);
+    final byAlertKeySent = <String, int>{};
+
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith(_kKeyPrefix)) {
+        byAlertKeySent[key.substring(_kKeyPrefix.length)] = prefs.getInt(key) ?? 0;
+      }
+    }
+
+    return AlertEngineMetrics(
+      sentCount: prefs.getInt(_kSentCount) ?? 0,
+      suppressedByCooldownCount: prefs.getInt(_kCooldownCount) ?? 0,
+      suppressedByPermissionCount: prefs.getInt(_kPermissionBlockedCount) ?? 0,
+      byAlertKeySent: byAlertKeySent,
+      lastSentAtIso: prefs.getString(_kLastSentAt),
+    );
+  }
+
+  /// Uyarı motoru metriklerini sıfırlar.
+  Future<void> resetMetrics() async {
+    final prefs = _ref.read(sharedPreferencesProvider);
+    final keysToRemove = <String>[
+      _kSentCount,
+      _kCooldownCount,
+      _kPermissionBlockedCount,
+      _kLastSentAt,
+      ...prefs.getKeys().where((k) => k.startsWith(_kKeyPrefix)),
+    ];
+    for (final k in keysToRemove) {
+      await prefs.remove(k);
+    }
+  }
+
   Future<void> _send({
     required String key,
     required int id,
@@ -36,7 +125,10 @@ class AlertEngine {
     final storeKey = 'alert_last_$key';
     final last = prefs.getInt(storeKey) ?? 0;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - last < gapHours * 3600 * 1000) return;
+    if (now - last < gapHours * 3600 * 1000) {
+      await _recordCooldown();
+      return;
+    }
 
     final shown = await NotificationService.instance.show(
       id: id,
@@ -45,27 +137,27 @@ class AlertEngine {
       channel: NotificationService.alertChannel,
       payload: payload,
     );
-    if (shown) await prefs.setInt(storeKey, now);
+    if (shown) {
+      await prefs.setInt(storeKey, now);
+      await _recordSent(key);
+    } else {
+      await _recordPermissionBlocked();
+    }
   }
 
-  Future<void> check() async {
-    final weather = _ref.read(weatherProvider).valueOrNull;
-    final bio = _ref.read(biometricsProvider);
-    final steps = _ref.read(stepsProvider).steps;
-
-    if (weather != null && _ref.read(notifExtremeProvider)) {
-      final mlAdj = _ref.read(thermalMlProvider).predictAdjustment(
-            temperatureC: weather.temperature,
-            humidity: weather.humidity,
-            windSpeedMs: weather.windSpeed,
-            heartRate: bio.heartRate,
-            dailySteps: steps,
-          );
+  /// Doğrudan verilen hava ve sağlık verileriyle uyarı kurallarını değerlendirir.
+  Future<void> evaluateAndNotify({
+    required WeatherModel weather,
+    required int heartRate,
+    double personalOffset = 0.0,
+    double mlAdjustment = 0.0,
+  }) async {
+    if (_ref.read(notifExtremeProvider)) {
       final advice = ComfortService.evaluate(
         weather,
-        heartRate: bio.heartRate,
-        personalOffset: _ref.read(personalOffsetProvider),
-        mlAdjustment: mlAdj,
+        heartRate: heartRate,
+        personalOffset: personalOffset,
+        mlAdjustment: mlAdjustment,
       );
 
       final feels = weather.feelsLike.round();
@@ -126,15 +218,39 @@ class AlertEngine {
       }
     }
 
-    if (_ref.read(notifHealthProvider) && bio.heartRate >= 120) {
+    if (_ref.read(notifHealthProvider) && heartRate >= 120) {
       await _send(
         key: 'hr',
         id: 210,
         title: 'Nabzın yüksek',
-        body: 'Nabzın ${bio.heartRate} bpm. Biraz dinlen ve su iç.',
+        body: 'Nabzın $heartRate bpm. Biraz dinlen ve su iç.',
         gapHours: 2,
       );
     }
+  }
+
+  /// Güncel veriyi okuyup değerlendirir (zamanlayıcı tarafından çağrılır).
+  Future<void> check() async {
+    final weather = _ref.read(weatherProvider).valueOrNull;
+    final bio = _ref.read(biometricsProvider);
+    final steps = _ref.read(stepsProvider).steps;
+
+    if (weather == null) return;
+
+    final mlAdj = _ref.read(thermalMlProvider).predictAdjustment(
+          temperatureC: weather.temperature,
+          humidity: weather.humidity,
+          windSpeedMs: weather.windSpeed,
+          heartRate: bio.heartRate,
+          dailySteps: steps,
+        );
+
+    await evaluateAndNotify(
+      weather: weather,
+      heartRate: bio.heartRate,
+      personalOffset: _ref.read(personalOffsetProvider),
+      mlAdjustment: mlAdj,
+    );
   }
 
   void dispose() {
