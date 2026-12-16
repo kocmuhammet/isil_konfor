@@ -20,6 +20,7 @@ class RecommendationsScreen extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(positionProvider);
+    await ref.read(biometricsProvider.notifier).refreshNow();
     try {
       await ref.read(weatherProvider.future);
     } catch (_) {}
@@ -136,9 +137,9 @@ class RecommendationsScreen extends ConsumerWidget {
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: a.color.withOpacity(0.12),
+          color: a.color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: a.color.withOpacity(0.25)),
+          border: Border.all(color: a.color.withValues(alpha: 0.25)),
         ),
         child: Row(
           children: [
@@ -165,7 +166,7 @@ class RecommendationsScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: a.color.withOpacity(0.18),
+                          color: a.color.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
@@ -333,8 +334,8 @@ class RecommendationsScreen extends ConsumerWidget {
   Widget _attentionCard(AppPalette p, ComfortAdvice a) {
     const orange = Color(0xFFEF6C00);
     return AppCard(
-      color: orange.withOpacity(0.10),
-      borderColor: orange.withOpacity(0.25),
+      color: orange.withValues(alpha: 0.10),
+      borderColor: orange.withValues(alpha: 0.25),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -480,8 +481,8 @@ class _ErrorBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return AppCard(
-      color: Colors.red.withOpacity(0.10),
-      borderColor: Colors.red.withOpacity(0.35),
+      color: Colors.red.withValues(alpha: 0.10),
+      borderColor: Colors.red.withValues(alpha: 0.35),
       child: Column(
         children: [
           const Icon(Icons.error_outline, color: Colors.red, size: 36),

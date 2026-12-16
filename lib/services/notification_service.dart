@@ -43,10 +43,6 @@ class NotificationMetrics {
 }
 
 /// Yerel bildirimler: günlük özet, geri bildirim hatırlatmaları ve anlık uyarılar.
-///
-/// Zamanlanmış bildirimler (günlük özet 08:00, geri bildirim 14:00 ve 20:00)
-/// uygulama kapalıyken de gelir. Anlık uyarılar uygulama çalışırken (ön veya
-/// arka planda) hava/nabız verisine göre gönderilir.
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -106,7 +102,6 @@ class NotificationService {
   Future<void> init() async {
     if (_ready) return;
     tzdata.initializeTimeZones();
-    // Uygulama Türkiye odaklı: sabit saat dilimi (UTC+3, yaz/kış saati yok).
     tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
 
     try {
@@ -194,7 +189,6 @@ class NotificationService {
     await prefs.setString(_kLastTappedAt, DateTime.now().toIso8601String());
   }
 
-  /// Kaydedilmiş bildirim metriklerini döndürür.
   Future<NotificationMetrics> getMetrics() async {
     final prefs = await SharedPreferences.getInstance();
     final byChannelShown = <String, int>{};
@@ -220,7 +214,6 @@ class NotificationService {
     );
   }
 
-  /// Tüm bildirim metriklerini sıfırlar.
   Future<void> resetMetrics() async {
     final prefs = await SharedPreferences.getInstance();
     final keysToRemove = <String>[
@@ -242,14 +235,12 @@ class NotificationService {
   // ---------------------------------------------------------------
   // İzin ve yönlendirme
   // ---------------------------------------------------------------
-  /// UI hazır olmadan gelen dokunuş varsa bir kez döndürür.
   String? takePending() {
     final p = _pending;
     _pending = null;
     return p;
   }
 
-  /// Uygulama bir bildirime dokunularak (kapalıyken) açıldıysa payload'ı verir.
   Future<String?> launchPayload() async {
     if (!_ready) await init();
     final details = await _plugin.getNotificationAppLaunchDetails();
@@ -303,7 +294,6 @@ class NotificationService {
   // ---------------------------------------------------------------
   // Gösterim ve zamanlama
   // ---------------------------------------------------------------
-  /// Anında bildirim gösterir. İzin yoksa göstermez ve false döner.
   Future<bool> show({
     required int id,
     required String title,
@@ -327,7 +317,6 @@ class NotificationService {
     return true;
   }
 
-  /// Eski sürümlerle uyumluluk için anlık uyarı gönderim yardımcısı.
   Future<bool> showNotification({
     required int id,
     required String title,
@@ -362,7 +351,9 @@ class NotificationService {
   }) async {
     final now = tz.TZDateTime.now(tz.local);
     var when = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (!when.isAfter(now)) when = when.add(const Duration(days: 1));
+    if (!when.isAfter(now.add(const Duration(minutes: 2)))) {
+      when = when.add(const Duration(days: 1));
+    }
 
     final mode = useExact
         ? AndroidScheduleMode.exactAllowWhileIdle
@@ -382,7 +373,6 @@ class NotificationService {
       await _recordScheduled();
     } catch (_) {
       if (useExact) {
-        // Tam zamanlı alarm izni reddedildiyse inexact moda güvenli düşüş
         await _plugin.zonedSchedule(
           id: id,
           title: title,
@@ -398,7 +388,6 @@ class NotificationService {
     }
   }
 
-  /// Zamanlı bildirim sisteminin cihazda çalıştığını doğrulamak için test kurar.
   Future<bool> scheduleTestInSeconds(int seconds) async {
     if (!_ready) await init();
     if (!await hasPermission()) {
@@ -448,62 +437,79 @@ class NotificationService {
   }
 
   /// Ayarlara göre zamanlanmış bildirimleri kurar / kaldırır.
-  Future<void> applySchedule({required bool daily, required bool feedback}) async {
+  /// Zaten kurulu olan alarmları uygulama açılışında tekrar tetiklemez.
+  Future<void> applySchedule({
+    required bool daily,
+    required bool feedback,
+    bool forceReschedule = false,
+  }) async {
     if (!_ready) await init();
     final allowed = await hasPermission();
     if (!allowed && (daily || feedback)) {
       await _recordBlocked();
     }
     final useExact = await canScheduleExactAlarms();
+    final pending = await _plugin.pendingNotificationRequests();
+    final pendingIds = pending.map((e) => e.id).toSet();
 
     if (daily && allowed) {
-      await _scheduleDaily(
-        id: dailyId,
-        hour: 8,
-        minute: 0,
-        title: 'Günaydın! Bugün ne giysem?',
-        body: 'Bugünün hava durumuna ve konforuna göre giyim önerin hazır.',
-        channel: dailyChannel,
-        payload: 'recommendations',
-        useExact: useExact,
-      );
+      if (forceReschedule || !pendingIds.contains(dailyId)) {
+        await cancel(dailyId);
+        await _scheduleDaily(
+          id: dailyId,
+          hour: 8,
+          minute: 0,
+          title: 'Günaydın! Bugün ne giysem?',
+          body: 'Bugünün hava durumuna ve konforuna göre giyim önerin hazır.',
+          channel: dailyChannel,
+          payload: 'recommendations',
+          useExact: useExact,
+        );
+      }
     } else {
       await cancel(dailyId);
     }
 
     if (feedback && allowed) {
-      await _scheduleDaily(
-        id: feedbackNoonId,
-        hour: 14,
-        minute: 0,
-        title: 'Şu an nasıl hissediyorsun?',
-        body: 'Konfor durumunu bildir, kişisel eşiğini birlikte öğrenelim.',
-        channel: feedbackChannel,
-        payload: 'feedback',
-        useExact: useExact,
-      );
-      await _scheduleDaily(
-        id: feedbackEveningId,
-        hour: 20,
-        minute: 0,
-        title: 'Günün nasıl geçti?',
-        body: 'Akşam konforunu bildirerek önerileri kişiselleştir.',
-        channel: feedbackChannel,
-        payload: 'feedback',
-        useExact: useExact,
-      );
+      if (forceReschedule || !pendingIds.contains(feedbackNoonId)) {
+        await cancel(feedbackNoonId);
+        await _scheduleDaily(
+          id: feedbackNoonId,
+          hour: 14,
+          minute: 0,
+          title: 'Şu an nasıl hissediyorsun?',
+          body: 'Konfor durumunu bildir, kişisel eşiğini birlikte öğrenelim.',
+          channel: feedbackChannel,
+          payload: 'feedback',
+          useExact: useExact,
+        );
+      }
+      if (forceReschedule || !pendingIds.contains(feedbackEveningId)) {
+        await cancel(feedbackEveningId);
+        await _scheduleDaily(
+          id: feedbackEveningId,
+          hour: 20,
+          minute: 0,
+          title: 'Günün nasıl geçti?',
+          body: 'Akşam konforunu bildirerek önerileri kişiselleştir.',
+          channel: feedbackChannel,
+          payload: 'feedback',
+          useExact: useExact,
+        );
+      }
     } else {
       await cancel(feedbackNoonId);
       await cancel(feedbackEveningId);
     }
   }
 
-  /// Kayıtlı SharedPreferences tercihlerine göre zamanlamayı yeniden kurar.
+  /// Kayıtlı SharedPreferences tercihlerine göre zamanlamayı zorla yeniden kurar.
   Future<void> rescheduleAllNotifications() async {
     final prefs = await SharedPreferences.getInstance();
     await applySchedule(
       daily: prefs.getBool('notif_daily') ?? true,
       feedback: prefs.getBool('notif_feedback') ?? true,
+      forceReschedule: true,
     );
   }
 

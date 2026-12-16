@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/health_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/steps_provider.dart';
 import '../services/alert_engine.dart';
 import '../services/notification_service.dart';
 import '../services/permission_flow.dart';
 import '../utils/app_navigator.dart';
 import '../utils/app_theme.dart';
+import '../utils/tr_date.dart';
 import '../widgets/consent_dialog.dart';
 import 'feedback_screen.dart';
 import 'health_screen.dart';
@@ -24,10 +27,11 @@ class MainScreen extends ConsumerStatefulWidget {
   ConsumerState<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends ConsumerState<MainScreen> {
+class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObserver {
   int _selectedIndex = 0;
+  DateTime _lastActiveDay = dateOnly(DateTime.now());
 
-  final List<Widget> _pages = [
+  final List<Widget> _pages = const [
     HomeScreen(),
     RecommendationsScreen(),
     HealthScreen(),
@@ -38,14 +42,35 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     NotificationService.instance.onTap = _openFromPayload;
     WidgetsBinding.instance.addPostFrameCallback((_) => _startup());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     NotificationService.instance.onTap = null;
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final today = dateOnly(DateTime.now());
+      if (today != _lastActiveDay) {
+        _lastActiveDay = today;
+      }
+      _refreshWatchData();
+    }
+  }
+
+  Future<void> _refreshWatchData() async {
+    await ref.read(biometricsProvider.notifier).refreshNow();
+    if (!mounted) return;
+    if (ref.read(biometricsProvider).connected) {
+      await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+    }
   }
 
   Future<void> _startup() async {
@@ -64,13 +89,19 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     await runPermissionOnboarding(context, ref);
     if (!mounted) return;
 
-    // 3) Zamanlanmış bildirimleri kur
-    await NotificationService.instance.applySchedule(
-      daily: ref.read(notifDailyProvider),
-      feedback: ref.read(notifFeedbackProvider),
-    );
+    // 3) Saat verilerini açılışta tazele
+    await _refreshWatchData();
+    if (!mounted) return;
 
-    // 4) Bir bildirime dokunularak açıldıysa ilgili sayfaya git
+    // 4) Zamanlanmış bildirimleri yalnızca açık rıza varsa ve kurulu değilse ayarla
+    if (ref.read(consentProvider)) {
+      await NotificationService.instance.applySchedule(
+        daily: ref.read(notifDailyProvider),
+        feedback: ref.read(notifFeedbackProvider),
+      );
+    }
+
+    // 5) Bir bildirime dokunularak açıldıysa ilgili sayfaya git
     final launch = await NotificationService.instance.launchPayload();
     final pending = NotificationService.instance.takePending();
     final payload = launch ?? pending;

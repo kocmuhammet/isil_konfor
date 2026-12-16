@@ -18,12 +18,6 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final prefs = await SharedPreferences.getInstance();
   await NotificationService.instance.init();
-  // İzin varsa uygulama açılışında günlük (08:00) ve geri bildirim (14:00, 20:00)
-  // bildirimlerini tazele.
-  await NotificationService.instance.applySchedule(
-    daily: prefs.getBool('notif_daily') ?? true,
-    feedback: prefs.getBool('notif_feedback') ?? true,
-  );
 
   runApp(
     ProviderScope(
@@ -44,7 +38,6 @@ class IsilKonforApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Isıl Konfor',
       navigatorKey: appNavigatorKey,
-      // Tarih seçici, kopyala/yapıştır menüsü vb. sistem metinleri Türkçe olsun
       locale: const Locale('tr', 'TR'),
       supportedLocales: const [Locale('tr', 'TR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -52,9 +45,6 @@ class IsilKonforApp extends ConsumerWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
-      // Tüm telefonlarda taşmayı önlemek için:
-      // 1) sistem yazı boyutu en fazla %120 büyütülür,
-      // 2) tablet/katlanabilir gibi geniş ekranlarda içerik 600 dp ile sınırlanır.
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         return MediaQuery(

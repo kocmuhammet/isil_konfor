@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:health/health.dart';
 import 'package:pedometer/pedometer.dart';
@@ -16,7 +17,6 @@ enum StepsStatus { starting, active, permissionDenied, unavailable }
 class StepsState {
   final int steps;
   final StepsStatus status;
-  // Tanılama alanları (Uygulama Ayarları > Adım sayar tanılama)
   final int? rawCounter;
   final int eventCount;
   final DateTime? lastEvent;
@@ -52,9 +52,10 @@ class StepsState {
 
 /// Telefonun adım sayar sensöründen BUGÜNKÜ adımı hesaplar; Health Connect'teki
 /// tekilleştirilmiş saat adımlarıyla senkronize eder.
-class StepsNotifier extends StateNotifier<StepsState> {
+class StepsNotifier extends StateNotifier<StepsState> with WidgetsBindingObserver {
   StepsNotifier(this._prefs, this._watchSource)
       : super(const StepsState(steps: 0, status: StepsStatus.starting)) {
+    WidgetsBinding.instance.addObserver(this);
     _init();
   }
 
@@ -75,10 +76,30 @@ class StepsNotifier extends StateNotifier<StepsState> {
   String _dayKey(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  Future<void> _init() async {
-    if (_prefs.getString(_kDay) == _dayKey(DateTime.now())) {
-      state = state.copyWith(steps: _prefs.getInt(_kToday) ?? 0);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _resetIfNewDay();
+      syncWithHealthConnect();
     }
+  }
+
+  Future<void> _resetIfNewDay() async {
+    final todayKey = _dayKey(DateTime.now());
+    if (_prefs.getString(_kDay) != todayKey) {
+      await _prefs.setString(_kDay, todayKey);
+      await _prefs.setInt(_kPhoneToday, 0);
+      await _prefs.setInt(_kToday, 0);
+      if (mounted) {
+        state = state.copyWith(steps: 0);
+      }
+    }
+  }
+
+  Future<void> _init() async {
+    await _resetIfNewDay();
+    state = state.copyWith(steps: _prefs.getInt(_kToday) ?? 0);
+
     final granted = (await _permission.status).isGranted;
     if (!mounted) return;
     if (granted) {
@@ -135,6 +156,7 @@ class StepsNotifier extends StateNotifier<StepsState> {
   /// Bugün Health Connect'te biriken tekilleştirilmiş saat adımlarını senkronize eder.
   Future<void> syncWithHealthConnect() async {
     try {
+      await _resetIfNewDay();
       await _health.configure();
       final types = [HealthDataType.STEPS];
       final hasPerm = await _health.hasPermissions(types) ?? false;
@@ -146,24 +168,15 @@ class StepsNotifier extends StateNotifier<StepsState> {
           await _watchSource.fetchDeduplicatedSteps(startOfDay, now);
       if (!mounted) return;
 
-      final todayKey = _dayKey(now);
-      if (_prefs.getString(_kDay) != todayKey) {
-        await _prefs.setString(_kDay, todayKey);
-        await _prefs.setInt(_kPhoneToday, 0);
-        await _prefs.setInt(_kToday, 0);
-      }
-
       final phoneSteps = _prefs.getInt(_kPhoneToday) ?? 0;
       final effective = math.max(phoneSteps, totalFromHc);
 
-      if (effective > 0) {
-        await _prefs.setInt(_kToday, effective);
-        state = state.copyWith(
-          steps: effective,
-          status: StepsStatus.active,
-          clearError: true,
-        );
-      }
+      await _prefs.setInt(_kToday, effective);
+      state = state.copyWith(
+        steps: effective,
+        status: effective > 0 ? StepsStatus.active : state.status,
+        clearError: true,
+      );
     } catch (_) {
       // Health Connect erişilemezse mevcut telefon pedometresi akışı devam eder.
     }
@@ -179,9 +192,8 @@ class StepsNotifier extends StateNotifier<StepsState> {
 
     if (savedDay != today) {
       phoneSteps = 0;
-      steps = 0; // yeni gün
+      steps = 0;
     } else if (last != null) {
-      // Telefon yeniden başladıysa sayaç sıfırdan başlar (counter < last).
       final delta = counter >= last ? counter - last : counter;
       phoneSteps += delta;
     }
@@ -207,6 +219,7 @@ class StepsNotifier extends StateNotifier<StepsState> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _hcTimer?.cancel();
     super.dispose();

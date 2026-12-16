@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,10 +19,36 @@ class HealthScreen extends ConsumerStatefulWidget {
   ConsumerState<HealthScreen> createState() => _HealthScreenState();
 }
 
-class _HealthScreenState extends ConsumerState<HealthScreen> {
+class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBindingObserver {
   String? _loadedKey;
   int _refreshNonce = 0;
+  DateTime _lastObservedDay = dateOnly(DateTime.now());
   WatchPeriodHistory? _periodHistory;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final today = dateOnly(DateTime.now());
+      if (today != _lastObservedDay) {
+        _lastObservedDay = today;
+        ref.read(healthPeriodProvider.notifier).setAnchor(today);
+      }
+      ref.read(biometricsProvider.notifier).refreshNow();
+      setState(() => _refreshNonce++);
+    }
+  }
 
   Future<void> _pickDate(BuildContext context, PeriodSel sel) async {
     final today = dateOnly(DateTime.now());
@@ -49,11 +73,13 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
   double _avg(List<FlSpot> s) =>
       s.isEmpty ? 0 : s.map((e) => e.y).reduce((a, b) => a + b) / s.length;
 
-  void _ensurePeriodLoaded(PeriodSel sel, bool connected) {
+  void _ensurePeriodLoaded(PeriodSel sel, bool connected, DateTime updatedAt) {
     final isDay = sel.period == Period.day;
     final count = isDay ? 24 : sel.period.days;
     final rangeStart = isDay ? dateOnly(sel.anchor) : dateOnly(sel.start);
-    final key = '${connected}_${sel.period.name}_${rangeStart.toIso8601String()}_$_refreshNonce';
+    final updateBucket = updatedAt.millisecondsSinceEpoch ~/ 60000;
+    final key =
+        '${connected}_${sel.period.name}_${rangeStart.toIso8601String()}_${_refreshNonce}_$updateBucket';
 
     if (_loadedKey == key) return;
     _loadedKey = key;
@@ -89,7 +115,18 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
     final bio = ref.watch(biometricsProvider);
     final notifier = ref.read(healthPeriodProvider.notifier);
 
-    _ensurePeriodLoaded(sel, bio.connected);
+    final today = dateOnly(DateTime.now());
+    if (today != _lastObservedDay) {
+      final prevDay = _lastObservedDay;
+      _lastObservedDay = today;
+      if (dateOnly(sel.anchor) == prevDay) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) notifier.setAnchor(today);
+        });
+      }
+    }
+
+    _ensurePeriodLoaded(sel, bio.connected, bio.updatedAt);
 
     final isDay = sel.period == Period.day;
     final isWeek = sel.period == Period.week;
@@ -97,7 +134,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
     final maxX = (count - 1).toDouble();
 
     final hr = <FlSpot>[];
-    final stress = <FlSpot>[];
     final temp = <FlSpot>[];
     final stepVals = List<double>.filled(count, 0);
 
@@ -110,26 +146,31 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
       final hc = _periodHistory;
       if (isDay) {
         final hours = store.hourly(sel.anchor);
+        final isToday = dateOnly(sel.anchor) == today;
+        final currentHour = DateTime.now().hour;
+
         for (var i = 0; i < 24; i++) {
           final h = hours[i];
           final hcHr = (hc != null && hc.hrBuckets.length == 24) ? hc.hrBuckets[i] : 0.0;
-          final hcStress =
-              (hc != null && hc.stressBuckets.length == 24) ? hc.stressBuckets[i] : 0.0;
           final hcTemp = (hc != null && hc.tempBuckets.length == 24) ? hc.tempBuckets[i] : 0.0;
           final hcStep = (hc != null && hc.stepBuckets.length == 24) ? hc.stepBuckets[i] : 0.0;
 
-          final valHr = hcHr > 0 ? hcHr : (h?.hr ?? 0);
-          final valStress = hcStress > 0 ? hcStress : (h?.stress ?? 0);
-          final valTemp = hcTemp > 0 ? hcTemp : (h?.temp ?? 0);
+          var valHr = hcHr > 0 ? hcHr : (h?.hr ?? 0);
+          var valTemp = hcTemp > 0 ? hcTemp : (h?.temp ?? 0);
+
+          if (isToday && i == currentHour && valHr <= 0 && bio.heartRate > 0) {
+            valHr = bio.heartRate.toDouble();
+            if (valTemp <= 0 && bio.bodyTemp > 0) {
+              valTemp = bio.bodyTemp;
+            }
+          }
 
           if (valHr > 0) hr.add(FlSpot(i.toDouble(), valHr));
-          if (valStress > 0) stress.add(FlSpot(i.toDouble(), valStress));
           if (valTemp > 0) temp.add(FlSpot(i.toDouble(), valTemp));
           stepVals[i] = hcStep > 0 ? hcStep : (h?.steps ?? 0).toDouble();
         }
 
         final d = store.dayStat(sel.anchor);
-        final isToday = dateOnly(sel.anchor) == dateOnly(DateTime.now());
         final bucketSteps = stepVals.fold<double>(0, (a, b) => a + b).round();
         final hcTotalSteps =
             (hc != null && hc.totalSteps > 0) ? hc.totalSteps : bucketSteps;
@@ -160,8 +201,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
         for (var i = 0; i < days.length; i++) {
           final d = days[i];
           final hcHr = (hc != null && hc.hrBuckets.length == count) ? hc.hrBuckets[i] : 0.0;
-          final hcStress =
-              (hc != null && hc.stressBuckets.length == count) ? hc.stressBuckets[i] : 0.0;
           final hcTemp = (hc != null && hc.tempBuckets.length == count) ? hc.tempBuckets[i] : 0.0;
           final hcStep = (hc != null && hc.stepBuckets.length == count) ? hc.stepBuckets[i] : 0.0;
           final hcCal =
@@ -173,7 +212,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
               (hc != null && hc.sleepBuckets.length == count) ? hc.sleepBuckets[i] : 0.0;
 
           final valHr = hcHr > 0 ? hcHr : d.hr;
-          final valStress = hcStress > 0 ? hcStress : d.stress;
           final valTemp = hcTemp > 0 ? hcTemp : d.temp;
           final valSteps = hcStep > 0 ? hcStep : d.steps.toDouble();
           final valCal = hcCal > 0 ? hcCal : d.calories;
@@ -181,7 +219,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
           final valSlp = hcSlp > 0 ? hcSlp : d.sleep;
 
           if (valHr > 0) hr.add(FlSpot(i.toDouble(), valHr));
-          if (valStress > 0) stress.add(FlSpot(i.toDouble(), valStress));
           if (valTemp > 0) temp.add(FlSpot(i.toDouble(), valTemp));
           stepVals[i] = valSteps;
           if (valCal > 0) calList.add(valCal);
@@ -225,13 +262,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
     final hrDisplay = !bio.connected
         ? '0'
         : (hr.isNotEmpty ? '${_avg(hr).round()}' : '${bio.heartRate}');
-    final stressAvg = !bio.connected
-        ? 0
-        : (stress.isNotEmpty ? _avg(stress).round() : bio.stress);
-    final stressDisplay = '$stressAvg';
-    final stressUnit = (bio.connected && stressAvg > 0)
-        ? '/ 100 (${HealthConnectWatchSource.stressCategory(stressAvg)})'
-        : '/ 100';
     final tempDisplay = !bio.connected
         ? '0.0'
         : (temp.isNotEmpty
@@ -303,7 +333,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Simülasyon verisi kapalıdır. Uyku, kalori, adım, nabız, aktif süre ve stres verilerinin geçmişiyle birlikte çekilmesi için akıllı saatinizi bağlayın.',
+                      'Simülasyon verisi kapalıdır. Uyku, kalori, adım, nabız ve aktif süre verilerinin geçmişiyle birlikte çekilmesi için akıllı saatinizi bağlayın.',
                       style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
                     ),
                     const SizedBox(height: 10),
@@ -330,7 +360,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
               InfoNote(
                 icon: Icons.watch_outlined,
                 text:
-                    'Tüm veriler ${bio.sourceLabel} üzerinden geçmişiyle birlikte çekiliyor. Vücut sıcaklığı ve stres seviyesi saat verilerinden tahmini hesaplanır.',
+                    'Tüm veriler ${bio.sourceLabel} üzerinden geçmişiyle birlikte çekiliyor. Vücut sıcaklığı saat verilerinden tahmini hesaplanır.',
               ),
             const SizedBox(height: 16),
             _MetricCard(
@@ -346,24 +376,6 @@ class _HealthScreenState extends ConsumerState<HealthScreen> {
                 maxX: maxX,
                 interval: interval,
                 xLabel: xLabel,
-              ),
-            ),
-            const SizedBox(height: 16),
-            _MetricCard(
-              title: 'Stres Seviyesi',
-              subtitle: 'Tahmini (Saat Verisinden)',
-              badge: avgBadge,
-              icon: Icons.sentiment_satisfied_alt,
-              color: Colors.teal,
-              value: stressDisplay,
-              unit: stressUnit,
-              chart: TrendLineChart(
-                spots: stress,
-                color: Colors.teal,
-                maxX: maxX,
-                interval: interval,
-                xLabel: xLabel,
-                dots: true,
               ),
             ),
             const SizedBox(height: 16),

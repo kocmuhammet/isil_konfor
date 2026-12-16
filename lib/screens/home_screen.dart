@@ -72,7 +72,6 @@ class HomeScreen extends ConsumerWidget {
     // Saat bağlı değilse tüm değerler 0; bağlıysa gerçek saat verileri
     final effectiveHr = bio.connected ? bio.heartRate : 0;
     final effectiveTemp = bio.connected ? bio.bodyTemp : 0.0;
-    final effectiveStress = bio.connected ? bio.stress : 0;
     final effectiveSteps = bio.connected ? bio.steps : 0;
     final effectiveCalories = bio.connected ? bio.activeCalories.round() : 0;
     final effectiveActiveMin = bio.connected ? bio.activeMinutes : 0;
@@ -239,15 +238,6 @@ class HomeScreen extends ConsumerWidget {
                       unit: '°C (tahmini)',
                       icon: Icons.device_thermostat,
                       iconColor: Colors.blueAccent,
-                    ),
-                    DataCard(
-                      title: 'Stres Seviyesi',
-                      value: '$effectiveStress',
-                      unit: (bio.connected && effectiveStress > 0)
-                          ? '/100 (${bio.stressLabel})'
-                          : '/100',
-                      icon: Icons.sentiment_satisfied_alt,
-                      iconColor: Colors.teal,
                     ),
                     DataCard(
                       title: 'Adım Sayısı (bugün)',

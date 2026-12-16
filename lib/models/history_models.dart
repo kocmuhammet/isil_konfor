@@ -42,7 +42,6 @@ class HourStat {
   final int hour;
   final double? score;
   final double hr;
-  final double stress;
   final double hrv;
   final double temp;
   final int steps;
@@ -55,7 +54,6 @@ class HourStat {
     required this.hour,
     this.score,
     required this.hr,
-    this.stress = 0,
     this.hrv = 0,
     required this.temp,
     required this.steps,
@@ -71,7 +69,6 @@ class DayStat {
   final bool hasData;
   final double? score;
   final double hr;
-  final double stress;
   final double hrv;
   final double temp;
   final int steps;
@@ -86,7 +83,6 @@ class DayStat {
     required this.hasData,
     this.score,
     this.hr = 0,
-    this.stress = 0,
     this.hrv = 0,
     this.temp = 0,
     this.steps = 0,

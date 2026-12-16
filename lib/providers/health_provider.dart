@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:health/health.dart';
 
@@ -11,7 +12,6 @@ import '../utils/tr_date.dart';
 class WatchPeriodHistory {
   final bool connected;
   final List<double> hrBuckets; // saatlik (24) veya günlük (7/30) ortalama nabız
-  final List<double> stressBuckets; // saatlik veya günlük tahmini stres (0-100)
   final List<double> hrvBuckets; // destekleyen saatler için opsiyonel HRV (ms)
   final List<double> tempBuckets; // saat verisinden türetilmiş tahmini sıcaklık (°C)
   final List<double> stepBuckets; // saatlik veya günlük adım
@@ -26,7 +26,6 @@ class WatchPeriodHistory {
   const WatchPeriodHistory({
     required this.connected,
     required this.hrBuckets,
-    required this.stressBuckets,
     required this.hrvBuckets,
     required this.tempBuckets,
     required this.stepBuckets,
@@ -42,7 +41,6 @@ class WatchPeriodHistory {
   factory WatchPeriodHistory.empty(int count, {bool connected = false}) => WatchPeriodHistory(
         connected: connected,
         hrBuckets: List<double>.filled(count, 0),
-        stressBuckets: List<double>.filled(count, 0),
         hrvBuckets: List<double>.filled(count, 0),
         tempBuckets: List<double>.filled(count, 0),
         stepBuckets: List<double>.filled(count, 0),
@@ -60,6 +58,7 @@ class WatchPeriodHistory {
 class HealthConnectWatchSource {
   final Health _health = Health();
   bool _configured = false;
+  bool _wasConnected = false;
 
   static const List<HealthDataType> _coreTypes = [
     HealthDataType.HEART_RATE,
@@ -88,7 +87,10 @@ class HealthConnectWatchSource {
     try {
       await _ensureConfigured();
       final alreadyFull = await _health.hasPermissions(_allTypes) ?? false;
-      if (alreadyFull) return true;
+      if (alreadyFull) {
+        _wasConnected = true;
+        return true;
+      }
 
       bool granted = false;
       try {
@@ -111,11 +113,23 @@ class HealthConnectWatchSource {
   Future<bool> isConnected() async {
     try {
       await _ensureConfigured();
-      final hasCore = await _health.hasPermissions(_coreTypes) ?? false;
-      if (hasCore) return true;
-      return await _health.hasPermissions([HealthDataType.HEART_RATE]) ?? false;
+      final hasCore = await _health.hasPermissions(_coreTypes);
+      if (hasCore == true) {
+        _wasConnected = true;
+        return true;
+      }
+      final hasHr = await _health.hasPermissions([HealthDataType.HEART_RATE]);
+      if (hasHr == true) {
+        _wasConnected = true;
+        return true;
+      }
+      if (hasCore == false && hasHr == false) {
+        _wasConnected = false;
+        return false;
+      }
+      return _wasConnected;
     } catch (_) {
-      return false;
+      return _wasConnected;
     }
   }
 
@@ -148,7 +162,7 @@ class HealthConnectWatchSource {
   }
 
   static bool _isWatchSource(HealthDataPoint p) {
-    final src = '${p.sourceName} ${p.sourceId}'.toLowerCase();
+    final src = '${p.sourceName}${p.sourceId}'.toLowerCase();
     return src.contains('xiaomi') ||
         src.contains('mi.health') ||
         src.contains('wear') ||
@@ -176,7 +190,6 @@ class HealthConnectWatchSource {
 
     if (valid.isEmpty) return const [];
 
-    // 1. Kaynak bazlı gruplama (saat + telefon çift sayımını önler)
     final bySource = <String, List<HealthDataPoint>>{};
     for (final p in valid) {
       final key = p.sourceId.isNotEmpty ? p.sourceId : p.sourceName;
@@ -187,9 +200,8 @@ class HealthConnectWatchSource {
     if (bySource.length == 1) {
       selectedSourcePoints = bySource.values.first;
     } else {
-      final watchEntries = bySource.entries
-          .where((e) => e.value.any(_isWatchSource))
-          .toList();
+      final watchEntries =
+          bySource.entries.where((e) => e.value.any(_isWatchSource)).toList();
       final pool = watchEntries.isNotEmpty ? watchEntries : bySource.entries.toList();
       pool.sort((a, b) {
         final sumA = a.value.fold<double>(
@@ -201,7 +213,6 @@ class HealthConnectWatchSource {
       selectedSourcePoints = pool.first.value;
     }
 
-    // 2. Birebir aynı zaman aralığı tekrarlarını temizle
     final seenExact = <String>{};
     final unique = <HealthDataPoint>[];
     for (final p in selectedSourcePoints) {
@@ -213,7 +224,6 @@ class HealthConnectWatchSource {
       }
     }
 
-    // 3. Alt dilimleri zaten mevcut olan uzun özet kayıtlarını (örn. 00:00-23:59) ele
     unique.sort((a, b) {
       final cmp = a.dateFrom.compareTo(b.dateFrom);
       if (cmp != 0) return cmp;
@@ -239,7 +249,7 @@ class HealthConnectWatchSource {
           }
         }
         if (innerSum >= currVal * 0.5) {
-          continue; // Kapsayıcı özet kaydını atla
+          continue;
         }
       }
       result.add(curr);
@@ -248,8 +258,7 @@ class HealthConnectWatchSource {
     return result;
   }
 
-  /// Tek bir adım veya kalori kaydını kapsadığı saat/gün dilimlerine orantılı dağıtır
-  /// (uzun aralıkların tek saate yığılmasını önler).
+  /// Tek bir adım veya kalori kaydını kapsadığı saat/gün dilimlerine orantılı dağıtır.
   static void _distributePointToBuckets({
     required HealthDataPoint point,
     required double value,
@@ -321,42 +330,7 @@ class HealthConnectWatchSource {
     return double.parse((36.3 + hrLift + metabolicLift).toStringAsFixed(1));
   }
 
-  /// Saatten gelen gerçek nabız (ve varsa HRV) ile aktivite yoğunluğunu ayrıştırarak
-  /// 0-100 arası stres skoru hesaplar. Saat ölçümü yoksa 0 döner.
-  static int estimateStress({
-    required int heartRate,
-    int hrv = 0,
-    double activeCalories = 0,
-    int steps = 0,
-  }) {
-    if (heartRate <= 0 && hrv <= 0) return 0;
-
-    double hrStress = 0;
-    if (heartRate > 0) {
-      final raw = 12.0 + ((heartRate - 58).clamp(0, 72) * 1.32);
-      final activityOffset = ((activeCalories / 35.0) + (steps / 900.0)).clamp(0.0, 18.0);
-      hrStress = (raw - activityOffset).clamp(10.0, 100.0);
-    }
-
-    if (hrv > 0) {
-      final hrvStress = (((95 - hrv.clamp(15, 95)) / 80.0) * 100.0).clamp(10.0, 100.0);
-      final blended = heartRate > 0 ? (hrStress * 0.45 + hrvStress * 0.55) : hrvStress;
-      return blended.round().clamp(1, 100);
-    }
-
-    return hrStress.round().clamp(1, 100);
-  }
-
-  static String stressCategory(int score) {
-    if (score <= 0) return 'Veri yok';
-    if (score < 30) return 'Düşük';
-    if (score < 60) return 'Ilımlı';
-    if (score < 80) return 'Orta';
-    return 'Yüksek';
-  }
-
-  /// Çakışan uyku oturumlarını birleştirir, ikincil telefon kayıtlarını eler
-  /// ve varsa uyanık (SLEEP_AWAKE) süreleri düşerek net uyku saatini hesaplar.
+  /// Çakışan uyku oturumlarını birleştirir ve net uyku saatini hesaplar.
   static double _netSleepHoursForWakeDay({
     required DateTime wakeDay,
     required List<HealthDataPoint> points,
@@ -433,31 +407,38 @@ class HealthConnectWatchSource {
 
     try {
       final now = DateTime.now();
+      final queryEnd = now.add(const Duration(minutes: 5));
       final startOfDay = dateOnly(now);
       final hrvWindowStart = now.subtract(const Duration(hours: 24));
       final sleepWindowStart = startOfDay.subtract(const Duration(hours: 12));
 
+      // Kalp atış hızını diğer metriklerden bağımsız çekerek günlük tazelemeyi garanti altına al.
+      final hrPoints = await _safeFetch(
+        types: [HealthDataType.HEART_RATE],
+        startTime: startOfDay,
+        endTime: queryEnd,
+      );
+
       final dayPoints = await _safeFetch(
         types: [
-          HealthDataType.HEART_RATE,
           HealthDataType.STEPS,
           HealthDataType.ACTIVE_ENERGY_BURNED,
           HealthDataType.WORKOUT,
         ],
         startTime: startOfDay,
-        endTime: now,
+        endTime: queryEnd,
       );
 
       final hrvPoints = await _safeFetch(
         types: [HealthDataType.HEART_RATE_VARIABILITY_RMSSD],
         startTime: hrvWindowStart,
-        endTime: now,
+        endTime: queryEnd,
       );
 
       final sleepPoints = await _safeFetch(
         types: [HealthDataType.SLEEP_SESSION, HealthDataType.SLEEP_AWAKE],
         startTime: sleepWindowStart,
-        endTime: now,
+        endTime: queryEnd,
       );
 
       int latestHr = 0;
@@ -466,14 +447,18 @@ class HealthConnectWatchSource {
       DateTime? latestHrvTime;
       int explicitExerciseMins = 0;
 
-      for (final p in dayPoints) {
+      for (final p in hrPoints) {
         if (p.type == HealthDataType.HEART_RATE && p.value is NumericHealthValue) {
           final v = (p.value as NumericHealthValue).numericValue.round();
-          if (v > 0 && (latestHrTime == null || p.dateTo.isAfter(latestHrTime))) {
+          if (v > 0 && (latestHrTime == null || !p.dateTo.isBefore(latestHrTime))) {
             latestHrTime = p.dateTo;
             latestHr = v;
           }
-        } else if (p.type == HealthDataType.WORKOUT) {
+        }
+      }
+
+      for (final p in dayPoints) {
+        if (p.type == HealthDataType.WORKOUT) {
           final mins = p.dateTo.difference(p.dateFrom).inMinutes;
           if (mins > 0) explicitExerciseMins += mins;
         }
@@ -512,7 +497,7 @@ class HealthConnectWatchSource {
         if (p.type == HealthDataType.HEART_RATE_VARIABILITY_RMSSD &&
             p.value is NumericHealthValue) {
           final v = (p.value as NumericHealthValue).numericValue.round();
-          if (v > 0 && (latestHrvTime == null || p.dateTo.isAfter(latestHrvTime))) {
+          if (v > 0 && (latestHrvTime == null || !p.dateTo.isBefore(latestHrvTime))) {
             latestHrvTime = p.dateTo;
             latestHrv = v;
           }
@@ -533,18 +518,10 @@ class HealthConnectWatchSource {
         steps: totalSteps,
       );
 
-      final estimatedStress = estimateStress(
-        heartRate: latestHr,
-        hrv: latestHrv,
-        activeCalories: totalCalories,
-        steps: totalSteps,
-      );
-
       return Biometrics(
         connected: true,
         heartRate: latestHr,
         bodyTemp: estimatedTemp,
-        stress: estimatedStress,
         hrv: latestHrv,
         steps: totalSteps,
         activeCalories: double.parse(totalCalories.toStringAsFixed(1)),
@@ -577,6 +554,8 @@ class HealthConnectWatchSource {
       return WatchPeriodHistory.empty(count, connected: true);
     }
 
+    final queryEnd = effectiveEnd.add(const Duration(minutes: 5));
+
     final hrSum = List<double>.filled(count, 0);
     final hrCount = List<int>.filled(count, 0);
     final hrvSum = List<double>.filled(count, 0);
@@ -586,22 +565,27 @@ class HealthConnectWatchSource {
     final activeMinBuckets = List<double>.filled(count, 0);
     final sleepBuckets = List<double>.filled(isDay ? 1 : count, 0);
 
+    final hrPoints = await _safeFetch(
+      types: [HealthDataType.HEART_RATE],
+      startTime: rangeStart,
+      endTime: queryEnd,
+    );
+
     final points = await _safeFetch(
       types: [
-        HealthDataType.HEART_RATE,
         HealthDataType.HEART_RATE_VARIABILITY_RMSSD,
         HealthDataType.STEPS,
         HealthDataType.ACTIVE_ENERGY_BURNED,
         HealthDataType.WORKOUT,
       ],
       startTime: rangeStart,
-      endTime: effectiveEnd,
+      endTime: queryEnd,
     );
 
     final sleepPoints = await _safeFetch(
       types: [HealthDataType.SLEEP_SESSION, HealthDataType.SLEEP_AWAKE],
       startTime: rangeStart.subtract(const Duration(hours: 12)),
-      endTime: effectiveEnd,
+      endTime: queryEnd,
     );
 
     int bucketIndex(DateTime dt) {
@@ -616,17 +600,23 @@ class HealthConnectWatchSource {
     final stepMinuteSets = List<Set<int>>.generate(count, (_) => <int>{});
     final explicitActBuckets = List<double>.filled(count, 0);
 
-    for (final p in points) {
+    for (final p in hrPoints) {
       final idx = bucketIndex(p.dateFrom);
       if (idx < 0) continue;
-
       if (p.type == HealthDataType.HEART_RATE && p.value is NumericHealthValue) {
         final v = (p.value as NumericHealthValue).numericValue.toDouble();
         if (v > 0) {
           hrSum[idx] += v;
           hrCount[idx]++;
         }
-      } else if (p.type == HealthDataType.HEART_RATE_VARIABILITY_RMSSD &&
+      }
+    }
+
+    for (final p in points) {
+      final idx = bucketIndex(p.dateFrom);
+      if (idx < 0) continue;
+
+      if (p.type == HealthDataType.HEART_RATE_VARIABILITY_RMSSD &&
           p.value is NumericHealthValue) {
         final v = (p.value as NumericHealthValue).numericValue.toDouble();
         if (v > 0) {
@@ -639,7 +629,6 @@ class HealthConnectWatchSource {
       }
     }
 
-    // Tekilleştirilmiş adım kayıtlarını zaman dilimlerine orantılı dağıt
     final cleanStepPoints = _deduplicateNumericIntervals(points, HealthDataType.STEPS);
     for (final p in cleanStepPoints) {
       final v = (p.value as NumericHealthValue).numericValue.toDouble();
@@ -672,7 +661,6 @@ class HealthConnectWatchSource {
       } catch (_) {}
     }
 
-    // Tekilleştirilmiş kalori kayıtlarını zaman dilimlerine orantılı dağıt
     final cleanCalPoints =
         _deduplicateNumericIntervals(points, HealthDataType.ACTIVE_ENERGY_BURNED);
     for (final p in cleanCalPoints) {
@@ -702,7 +690,6 @@ class HealthConnectWatchSource {
     }
 
     final hrBuckets = List<double>.filled(count, 0);
-    final stressBuckets = List<double>.filled(count, 0);
     final hrvBuckets = List<double>.filled(count, 0);
     final tempBuckets = List<double>.filled(count, 0);
 
@@ -720,15 +707,6 @@ class HealthConnectWatchSource {
           steps: stepBuckets[i].round(),
         );
       }
-
-      if (hrBuckets[i] > 0 || hrvBuckets[i] > 0) {
-        stressBuckets[i] = estimateStress(
-          heartRate: hrBuckets[i].round(),
-          hrv: hrvBuckets[i].round(),
-          activeCalories: calBuckets[i],
-          steps: stepBuckets[i].round(),
-        ).toDouble();
-      }
     }
 
     final totalCalories = calBuckets.fold<double>(0, (a, b) => a + b);
@@ -741,7 +719,6 @@ class HealthConnectWatchSource {
     return WatchPeriodHistory(
       connected: true,
       hrBuckets: hrBuckets,
-      stressBuckets: stressBuckets,
       hrvBuckets: hrvBuckets,
       tempBuckets: tempBuckets,
       stepBuckets: stepBuckets,
@@ -760,8 +737,9 @@ final watchSourceProvider = Provider<HealthConnectWatchSource>(
   (ref) => HealthConnectWatchSource(),
 );
 
-class BiometricsNotifier extends StateNotifier<Biometrics> {
+class BiometricsNotifier extends StateNotifier<Biometrics> with WidgetsBindingObserver {
   BiometricsNotifier(this._source) : super(Biometrics.disconnected()) {
+    WidgetsBinding.instance.addObserver(this);
     _tick();
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _tick());
   }
@@ -769,6 +747,13 @@ class BiometricsNotifier extends StateNotifier<Biometrics> {
   final HealthConnectWatchSource _source;
   late Timer _timer;
   bool _isFetching = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _tick();
+    }
+  }
 
   Future<bool> connectWatch() async {
     final granted = await _source.requestPermissions();
@@ -792,6 +777,7 @@ class BiometricsNotifier extends StateNotifier<Biometrics> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer.cancel();
     super.dispose();
   }

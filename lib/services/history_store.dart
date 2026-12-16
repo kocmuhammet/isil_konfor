@@ -54,7 +54,6 @@ class HistoryStore {
   void addSample(
     DateTime t, {
     required int hr,
-    int stress = 0,
     int hrv = 0,
     required double temp,
     required int stepsTotal,
@@ -79,10 +78,6 @@ class HistoryStore {
     if (hr > 0) {
       h['n'] = _i(h['n']) + 1;
       h['hr'] = _d(h['hr']) + hr;
-      if (stress > 0) {
-        h['strn'] = _i(h['strn']) + 1;
-        h['str'] = _d(h['str']) + stress;
-      }
       if (hrv > 0) {
         h['hrvn'] = _i(h['hrvn']) + 1;
         h['hrv'] = _d(h['hrv']) + hrv;
@@ -130,7 +125,6 @@ class HistoryStore {
       if (h == null) return null;
 
       final n = _i(h['n']);
-      final strN = _i(h['strn']);
       final hrvN = _i(h['hrvn']);
       final sn = _i(h['sn']);
       final st = _i(h['st']);
@@ -140,7 +134,6 @@ class HistoryStore {
         hour: hour,
         score: sn > 0 ? _d(h['sc']) / sn : null,
         hr: n > 0 ? _d(h['hr']) / n : 0,
-        stress: strN > 0 ? _d(h['str']) / strN : 0,
         hrv: hrvN > 0 ? _d(h['hrv']) / hrvN : 0,
         temp: n > 0 ? _d(h['temp']) / n : 0,
         steps: st,
@@ -169,7 +162,6 @@ class HistoryStore {
     double avg(Iterable<double> v) => v.isEmpty ? 0 : v.reduce((a, b) => a + b) / v.length;
     final scores = list.map((e) => e.score).whereType<double>();
     final hrList = list.map((e) => e.hr).where((v) => v > 0);
-    final stressList = list.map((e) => e.stress).where((v) => v > 0);
     final hrvList = list.map((e) => e.hrv).where((v) => v > 0);
     final tempList = list.map((e) => e.temp).where((v) => v > 0);
     final sumSteps = list.fold<int>(0, (s, e) => s + e.steps);
@@ -179,7 +171,6 @@ class HistoryStore {
       hasData: true,
       score: scores.isEmpty ? null : avg(scores),
       hr: avg(hrList),
-      stress: avg(stressList),
       hrv: avg(hrvList),
       temp: avg(tempList),
       steps: realSteps > 0 ? realSteps : sumSteps,

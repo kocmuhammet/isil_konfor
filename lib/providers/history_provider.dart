@@ -47,7 +47,7 @@ final historyStoreProvider = Provider<HistoryStore>(
 /// Yeni gerçek örnek eklenince artar; ekranlar bunu izleyip yenilenir.
 final historyVersionProvider = StateProvider<int>((ref) => 0);
 
-/// Her ~30 sn'de bir akıllı saat bağlıysa gerçek nabız, stres, adım, kalori,
+/// Her ~30 sn'de bir akıllı saat bağlıysa gerçek nabız, adım, kalori,
 /// uyku ve konfor skorunu geçmişe kaydeder.
 class HistoryRecorder {
   HistoryRecorder(this._ref) {
@@ -86,7 +86,6 @@ class HistoryRecorder {
     _ref.read(historyStoreProvider).addSample(
           DateTime.now(),
           hr: bio.heartRate,
-          stress: bio.stress,
           hrv: bio.hrv,
           temp: bio.bodyTemp,
           stepsTotal: bio.steps,
