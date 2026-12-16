@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/auth_widgets.dart';
+import '../widgets/brand_logo.dart';
 import 'kvkk_screen.dart';
 import 'login_screen.dart';
 import 'main_screen.dart';
@@ -90,16 +91,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: AuthLogo(icon: Icons.person_add_alt_1_outlined)),
+          const Center(child: BrandLogo(size: 96)),
           const SizedBox(height: 24),
           TextField(
             controller: _nameController,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.name],
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Ad Soyad (isteğe bağlı)',
-              border: OutlineInputBorder(),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
             ),
           ),
           const SizedBox(height: 16),
@@ -108,7 +109,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'E-Posta', border: OutlineInputBorder()),
+            decoration: InputDecoration(
+              labelText: 'E-Posta',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+            ),
           ),
           const SizedBox(height: 16),
           PasswordField(
@@ -122,6 +126,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             onChanged: (v) => setState(() => _kvkkAccepted = v ?? false),
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             title: Text(
               'Kişisel verilerimin işlenmesine ilişkin Aydınlatma Metni\'ni okudum ve anladım.',
               style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.35),
@@ -138,6 +143,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   style: TextStyle(
                     fontSize: 12.5,
                     color: p.primary,
+                    fontWeight: FontWeight.w600,
                     decoration: TextDecoration.underline,
                   ),
                 ),
@@ -148,12 +154,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ElevatedButton(
             onPressed: (_isLoading || !_kvkkAccepted) ? null : _register,
             style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 50),
-              padding: const EdgeInsets.all(16),
+              minimumSize: const Size(double.infinity, 52),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: _isLoading
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Kayıt İşlemini Tamamla', style: TextStyle(fontSize: 16)),
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text(
+                    'Kayıt İşlemini Tamamla',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
           ),
           const SizedBox(height: 20),
           const OrDivider(),
@@ -163,12 +177,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               context,
               MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
             ),
-            icon: Icon(Icons.phone_android, color: p.primary),
-            label: Text('Telefonla Devam Et', style: TextStyle(fontSize: 16, color: p.textPrimary)),
+            icon: Icon(Icons.phone_android_rounded, color: p.primary),
+            label: Text(
+              'Telefonla Devam Et',
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: p.textPrimary),
+            ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
+              backgroundColor: p.card,
               side: BorderSide(color: p.border),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
           ),
           const SizedBox(height: 8),
@@ -181,7 +199,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   context,
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                 ),
-                child: Text('Giriş Yap', style: TextStyle(color: p.primary, fontWeight: FontWeight.w600)),
+                child: Text(
+                  'Giriş Yap',
+                  style: TextStyle(color: p.primary, fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),

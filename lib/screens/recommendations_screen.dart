@@ -59,14 +59,17 @@ class RecommendationsScreen extends ConsumerWidget {
     final mlModel = ref.watch(thermalMlProvider);
     final weather = weatherAsync.valueOrNull;
 
+    final evalHr = (bio.connected && bio.heartRate > 0) ? bio.heartRate : 72;
+    final effectiveSteps = bio.connected ? stepsState.steps : 0;
+
     final mlAdj = weather == null
         ? 0.0
         : mlModel.predictAdjustment(
             temperatureC: weather.temperature,
             humidity: weather.humidity,
             windSpeedMs: weather.windSpeed,
-            heartRate: bio.heartRate,
-            dailySteps: stepsState.steps,
+            heartRate: evalHr,
+            dailySteps: effectiveSteps,
           );
 
     return Scaffold(
@@ -80,7 +83,7 @@ class RecommendationsScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Öneri nasıl üretiliyor?',
-            icon: Icon(Icons.info_outline, color: p.textPrimary),
+            icon: Icon(Icons.info_outline_rounded, color: p.textPrimary),
             onPressed: () => _showInfo(context),
           ),
         ],
@@ -113,7 +116,7 @@ class RecommendationsScreen extends ConsumerWidget {
                   weather,
                   ComfortService.evaluate(
                     weather,
-                    heartRate: bio.heartRate,
+                    heartRate: evalHr,
                     personalOffset: personalOffset,
                     mlAdjustment: mlAdj,
                   ),
@@ -132,122 +135,226 @@ class RecommendationsScreen extends ConsumerWidget {
     WeatherModel w,
     ComfortAdvice a,
   ) {
+    final shadowColor = AppTheme.thermalShadowColor(w.feelsLike);
     return [
-      // 1) Konfor durumu
+      // 1) Dinamik Termal Konfor Hero Kartı
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: a.color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: a.color.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 84,
-              height: 84,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: a.color, width: 6),
-              ),
-              child: Icon(a.icon, size: 46, color: a.color),
+          gradient: AppTheme.thermalGradient(w.feelsLike),
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: [
+            BoxShadow(
+              color: shadowColor.withValues(alpha: 0.26),
+              blurRadius: 20,
+              offset: const Offset(0, 10),
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Üst rozet satırı
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'Isıl His: ${a.sensation}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'PMV ${a.pmv >= 0 ? '+' : ''}${a.pmv.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // Orta satır: İkon + Seviye + Skor
+            Row(
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(a.icon, size: 38, color: a.color),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Konfor Durumu', style: TextStyle(fontSize: 12, color: p.textSecondary)),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: a.color.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'Skor: ${a.score}/100',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: a.color,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                a.level,
+                                style: const TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              '${a.score}/100',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: shadowColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        a.summary,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white.withValues(alpha: 0.92),
+                          height: 1.35,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      a.level,
-                      style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: a.color),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    a.summary,
-                    style: TextStyle(fontSize: 12, color: p.textPrimary, height: 1.4),
-                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // Alt çevresel özet kutusu
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+              ),
+              child: Row(
+                children: [
+                  _HeroEnvItem(Icons.thermostat_rounded, 'Sıcaklık', '${w.temperature.round()}°C'),
+                  _HeroEnvItem(Icons.water_drop_rounded, 'Nem', '%${w.humidity}'),
+                  _HeroEnvItem(Icons.air_rounded, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/s'),
+                  _HeroEnvItem(Icons.wb_sunny_rounded, 'UV', '${w.uvIndex.round()} (${w.uvLabel})'),
+                  _HeroEnvItem(Icons.eco_rounded, 'Hava', w.aqiLabel),
                 ],
               ),
             ),
           ],
         ),
       ),
-      const SizedBox(height: 24),
-
-      // 2) Mevcut çevresel koşullar
-      _sectionTitle('Mevcut Çevresel Koşullar', p),
-      const SizedBox(height: 12),
-      LayoutBuilder(
-        builder: (context, c) {
-          final cols = c.maxWidth >= 420 ? 5 : 3;
-          const gap = 8.0;
-          final itemW = (c.maxWidth - gap * (cols - 1)) / cols;
-          final items = <Widget>[
-            _EnvItem(Icons.thermostat, Colors.teal, 'Sıcaklık', '${w.temperature.round()}°C'),
-            _EnvItem(Icons.water_drop, Colors.blue, 'Nem', '%${w.humidity}'),
-            _EnvItem(Icons.air, Colors.purpleAccent, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/sa'),
-            _EnvItem(Icons.wb_sunny, Colors.orange, 'UV İndeksi', '${w.uvIndex.round()} (${w.uvLabel})'),
-            _EnvItem(Icons.eco, Colors.green, 'Hava Kalitesi', w.aqiLabel),
-          ];
-          return Wrap(
-            spacing: gap,
-            runSpacing: 16,
-            children: [for (final e in items) SizedBox(width: itemW, child: e)],
-          );
-        },
-      ),
-      const SizedBox(height: 24),
-
-      // 3) Giyim önerisi
-      _sectionTitle('Giyim Önerisi', p),
-      const SizedBox(height: 4),
-      Text(a.headline, style: TextStyle(fontSize: 13, color: p.textSecondary)),
-      const SizedBox(height: 12),
-      AdaptiveGrid(
-        minItemWidth: 72,
-        maxColumns: 4,
-        spacing: 8,
-        children: [for (final item in a.outfit) _OutfitTile(item: item)],
-      ),
       const SizedBox(height: 16),
+
+      // 2) Giyim Önerisi Kartı
       AppCard(
-        color: p.primarySoft,
-        borderColor: p.primarySoft,
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.psychology_alt_outlined, color: p.primary),
-                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: p.primarySoft,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(Icons.checkroom_rounded, color: p.primary, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Önerilen Kombin',
+                        style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                      ),
+                      Text(
+                        a.headline,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            AdaptiveGrid(
+              minItemWidth: 78,
+              maxColumns: 4,
+              spacing: 8,
+              children: [for (final item in a.outfit) _OutfitTile(item: item)],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              a.detail,
+              style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+
+      // 3) Neden Bu Öneri?
+      AppCard(
+        color: p.primarySoft,
+        borderColor: p.primary.withValues(alpha: 0.20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: p.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.psychology_alt_rounded, color: p.primary, size: 20),
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Neden Bu Öneri?',
@@ -260,7 +367,27 @@ class RecommendationsScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            if (a.personalOffset.abs() >= 0.5 || a.mlAdjustment.abs() >= 0.05) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (a.personalOffset.abs() >= 0.5)
+                    _ModelBadge(
+                      label: 'Kişisel Eşik: ${(22 + a.personalOffset).toStringAsFixed(1)}°C',
+                      p: p,
+                    ),
+                  if (a.mlAdjustment.abs() >= 0.05)
+                    _ModelBadge(
+                      label:
+                          'ML Düzeltme: ${a.mlAdjustment >= 0 ? '+' : ''}${a.mlAdjustment.toStringAsFixed(2)} PMV',
+                      p: p,
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
             Text(
               a.reason,
               style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
@@ -277,25 +404,20 @@ class RecommendationsScreen extends ConsumerWidget {
     ];
   }
 
-  Widget _sectionTitle(String text, AppPalette p) => Text(
-        text,
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: p.textPrimary),
-      );
-
   Widget _riskCard(AppPalette p, ComfortAdvice a) {
     Color color;
     IconData icon;
     switch (a.risk) {
       case RiskLevel.low:
-        color = const Color(0xFF2E7D32);
-        icon = Icons.check;
+        color = const Color(0xFF10B981);
+        icon = Icons.verified_user_rounded;
         break;
       case RiskLevel.medium:
-        color = const Color(0xFFEF6C00);
-        icon = Icons.priority_high;
+        color = const Color(0xFFF59E0B);
+        icon = Icons.priority_high_rounded;
         break;
       case RiskLevel.high:
-        color = const Color(0xFFC62828);
+        color = const Color(0xFFEF4444);
         icon = Icons.warning_amber_rounded;
         break;
     }
@@ -303,25 +425,47 @@ class RecommendationsScreen extends ConsumerWidget {
       child: Row(
         children: [
           Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            child: Icon(icon, color: Colors.white, size: 30),
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Icon(icon, color: color, size: 28),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Risk Seviyesi', style: TextStyle(fontSize: 12, color: p.textSecondary)),
-                Text(
-                  a.riskLabel,
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color),
+                Row(
+                  children: [
+                    Text(
+                      'Risk Seviyesi',
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        a.riskLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   a.riskMessage,
-                  style: TextStyle(fontSize: 12, color: p.textPrimary, height: 1.4),
+                  style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.4),
                 ),
               ],
             ),
@@ -332,17 +476,24 @@ class RecommendationsScreen extends ConsumerWidget {
   }
 
   Widget _attentionCard(AppPalette p, ComfortAdvice a) {
-    const orange = Color(0xFFEF6C00);
+    const amber = Color(0xFFF59E0B);
     return AppCard(
-      color: orange.withValues(alpha: 0.10),
-      borderColor: orange.withValues(alpha: 0.25),
+      color: amber.withValues(alpha: 0.08),
+      borderColor: amber.withValues(alpha: 0.25),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.wb_sunny_outlined, color: orange),
-              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: amber.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.tips_and_updates_rounded, color: amber, size: 20),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Dikkat Edilmesi Gerekenler',
@@ -355,7 +506,7 @@ class RecommendationsScreen extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (a.tips.isEmpty)
             Text(
               'Şu an için özel bir uyarı yok. İyi günler!',
@@ -368,7 +519,7 @@ class RecommendationsScreen extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('•  ', style: TextStyle(color: p.textPrimary)),
+                    const Text('•  ', style: TextStyle(color: amber, fontWeight: FontWeight.bold)),
                     Expanded(
                       child: Text(
                         tip,
@@ -384,36 +535,63 @@ class RecommendationsScreen extends ConsumerWidget {
   }
 }
 
-class _EnvItem extends StatelessWidget {
+class _HeroEnvItem extends StatelessWidget {
   final IconData icon;
-  final Color color;
   final String label;
   final String value;
 
-  const _EnvItem(this.icon, this.color, this.label, this.value);
+  const _HeroEnvItem(this.icon, this.label, this.value);
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    return Column(
-      children: [
-        Icon(icon, color: color, size: 26),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 11, color: p.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: p.textPrimary),
+    return Expanded(
+      child: Column(
+        children: [
+          Icon(icon, color: Colors.white, size: 18),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9.5, color: Colors.white.withValues(alpha: 0.80)),
           ),
-        ),
-      ],
+          const SizedBox(height: 1),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModelBadge extends StatelessWidget {
+  final String label;
+  final AppPalette p;
+
+  const _ModelBadge({required this.label, required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.primary.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.primary),
+      ),
     );
   }
 }
@@ -429,20 +607,20 @@ class _OutfitTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(16),
+        color: p.background,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: p.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 54,
+            height: 54,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             alignment: Alignment.center,
             child: item.asset != null
@@ -450,19 +628,34 @@ class _OutfitTile extends StatelessWidget {
                     item.asset!,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stack) =>
-                        const Icon(Icons.checkroom, color: Colors.black45, size: 30),
+                        const Icon(Icons.checkroom, color: Colors.black45, size: 28),
                   )
-                : Text(item.emoji ?? '•', style: const TextStyle(fontSize: 30)),
+                : Text(item.emoji ?? '•', style: const TextStyle(fontSize: 28)),
           ),
           const SizedBox(height: 6),
-          Icon(Icons.check_circle, color: p.primary, size: 18),
-          const SizedBox(height: 4),
+          if (item.category.isNotEmpty)
+            Text(
+              item.category,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: p.primary,
+              ),
+            ),
+          const SizedBox(height: 2),
           Text(
             item.label,
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: p.textPrimary),
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.15,
+              fontWeight: FontWeight.w500,
+              color: p.textPrimary,
+            ),
           ),
         ],
       ),

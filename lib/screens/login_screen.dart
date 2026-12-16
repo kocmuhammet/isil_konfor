@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/auth_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/auth_widgets.dart';
+import '../widgets/brand_logo.dart';
 import 'main_screen.dart';
 import 'register_screen.dart';
 
@@ -79,14 +80,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: AuthLogo(icon: Icons.lock_outline)),
+          const Center(child: BrandLogo(size: 96)),
           const SizedBox(height: 28),
           TextField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'E-Posta', border: OutlineInputBorder()),
+            decoration: InputDecoration(
+              labelText: 'E-Posta',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+            ),
           ),
           const SizedBox(height: 16),
           PasswordField(
@@ -98,19 +102,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: _resetPassword,
-              child: Text('Şifremi Unuttum', style: TextStyle(color: p.primary)),
+              child: Text(
+                'Şifremi Unuttum',
+                style: TextStyle(color: p.primary, fontWeight: FontWeight.w500),
+              ),
             ),
           ),
           const SizedBox(height: 8),
           ElevatedButton(
             onPressed: _isLoading ? null : _login,
             style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 50),
-              padding: const EdgeInsets.all(16),
+              minimumSize: const Size(double.infinity, 52),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: _isLoading
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Giriş Yap', style: TextStyle(fontSize: 16)),
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text(
+                    'Giriş Yap',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
           ),
           const SizedBox(height: 16),
           Row(
@@ -124,7 +139,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   context,
                   MaterialPageRoute(builder: (_) => const RegisterScreen()),
                 ),
-                child: Text('Kayıt Ol', style: TextStyle(color: p.primary, fontWeight: FontWeight.w600)),
+                child: Text(
+                  'Kayıt Ol',
+                  style: TextStyle(color: p.primary, fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),

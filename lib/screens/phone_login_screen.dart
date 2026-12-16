@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auth_service.dart';
 import '../widgets/auth_widgets.dart';
+import '../widgets/brand_logo.dart';
 import 'main_screen.dart';
 
 class PhoneLoginScreen extends ConsumerStatefulWidget {
@@ -92,7 +93,7 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: AuthLogo(icon: Icons.phone_android)),
+          const Center(child: BrandLogo(size: 96)),
           const SizedBox(height: 28),
           if (!_codeSent) ...[
             TextField(
@@ -100,19 +101,30 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
               keyboardType: TextInputType.phone,
               maxLength: 10,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Telefon Numaranız',
                 prefixText: '+90 ',
-                border: OutlineInputBorder(),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               ),
             ),
             const SizedBox(height: 8),
             ElevatedButton(
               onPressed: _isLoading ? null : _sendSms,
-              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 52),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
               child: _isLoading
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('SMS Gönder', style: TextStyle(fontSize: 16)),
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text(
+                      'SMS Gönder',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
             ),
           ] else ...[
             TextField(
@@ -120,18 +132,29 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
               keyboardType: TextInputType.number,
               maxLength: 6,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: '6 Haneli SMS Kodu',
-                border: OutlineInputBorder(),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               ),
             ),
             const SizedBox(height: 8),
             ElevatedButton(
               onPressed: _isLoading ? null : _verifyCode,
-              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 52),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
               child: _isLoading
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Kodu Doğrula', style: TextStyle(fontSize: 16)),
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text(
+                      'Kodu Doğrula',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
             ),
             TextButton(
               onPressed: _isLoading

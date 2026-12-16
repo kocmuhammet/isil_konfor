@@ -26,25 +26,25 @@ class AppPalette extends ThemeExtension<AppPalette> {
   });
 
   static const light = AppPalette(
-    background: Color(0xFFF8F9FA),
+    background: Color(0xFFF3F6FA),
     card: Colors.white,
-    textPrimary: Color(0xFF212121),
-    textSecondary: Color(0xFF757575),
-    border: Color(0xFFE8EAEC),
-    primary: Color(0xFF2E7D32),
-    primarySoft: Color(0xFFE8F5E9),
-    navActive: Color(0xFF800020),
+    textPrimary: Color(0xFF0F172A),
+    textSecondary: Color(0xFF64748B),
+    border: Color(0xFFE2E8F0),
+    primary: Color(0xFF0D9488),
+    primarySoft: Color(0xFFE6F7F5),
+    navActive: Color(0xFF0F766E),
   );
 
   static const dark = AppPalette(
-    background: Color(0xFF111513),
-    card: Color(0xFF1B211E),
-    textPrimary: Color(0xFFECEFF1),
-    textSecondary: Color(0xFFA3ADA8),
-    border: Color(0xFF2C3531),
-    primary: Color(0xFF66BB6A),
-    primarySoft: Color(0xFF1F3A26),
-    navActive: Color(0xFFFF8A9B),
+    background: Color(0xFF0B1118),
+    card: Color(0xFF151E29),
+    textPrimary: Color(0xFFF1F5F9),
+    textSecondary: Color(0xFF94A3B8),
+    border: Color(0xFF243040),
+    primary: Color(0xFF2DD4BF),
+    primarySoft: Color(0xFF132E32),
+    navActive: Color(0xFF5EEAD4),
   );
 
   @override
@@ -99,6 +99,39 @@ class AppTheme {
   static ThemeData get lightTheme => light();
   static ThemeData get darkTheme => dark();
 
+  /// Hissedilen sıcaklığa göre dinamik atmosferik gradyan renkleri döner.
+  static LinearGradient thermalGradient(double feelsLikeC) {
+    if (feelsLikeC < 14) {
+      // Soğuk / Serin: Derin buz ve kutup mavisi
+      return const LinearGradient(
+        colors: [Color(0xFF1E3A8A), Color(0xFF0284C7), Color(0xFF38BDF8)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      );
+    } else if (feelsLikeC <= 25) {
+      // İdeal / Ilık: Zümrüt ve okyanus turkuazı
+      return const LinearGradient(
+        colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF10B981)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      );
+    } else {
+      // Sıcak / Bunaltıcı: Gün batımı turuncusu ve kehribar
+      return const LinearGradient(
+        colors: [Color(0xFFC2410C), Color(0xFFEA580C), Color(0xFFF59E0B)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      );
+    }
+  }
+
+  /// Hissedilen sıcaklığa göre hero kartı gölge/vurgu rengi.
+  static Color thermalShadowColor(double feelsLikeC) {
+    if (feelsLikeC < 14) return const Color(0xFF0284C7);
+    if (feelsLikeC <= 25) return const Color(0xFF0D9488);
+    return const Color(0xFFEA580C);
+  }
+
   static ThemeData _build(Brightness brightness, AppPalette p) {
     final base = ThemeData(brightness: brightness);
     final isDark = brightness == Brightness.dark;
@@ -107,7 +140,7 @@ class AppTheme {
       scaffoldBackgroundColor: p.background,
       primaryColor: p.primary,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF2E7D32),
+        seedColor: const Color(0xFF0D9488),
         brightness: brightness,
       ).copyWith(primary: p.primary, surface: p.card),
       textTheme: GoogleFonts.poppinsTextTheme(base.textTheme).apply(
@@ -124,8 +157,9 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: p.primary,
-          foregroundColor: isDark ? Colors.black87 : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          foregroundColor: isDark ? const Color(0xFF042F2E) : Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
       extensions: [p],

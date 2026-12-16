@@ -18,8 +18,8 @@ import '../utils/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/responsive.dart';
 import '../widgets/common_widgets.dart';
-import '../widgets/data_card.dart';
 import 'feedback_screen.dart';
+import 'notification_settings_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -67,9 +67,7 @@ class HomeScreen extends ConsumerWidget {
 
     final weather = weatherAsync.valueOrNull;
     final isLoading = weatherAsync.isLoading;
-    final aqi = weather?.aqi;
 
-    // Saat bağlı değilse tüm değerler 0; bağlıysa gerçek saat verileri
     final effectiveHr = bio.connected ? bio.heartRate : 0;
     final effectiveTemp = bio.connected ? bio.bodyTemp : 0.0;
     final effectiveSteps = bio.connected ? bio.steps : 0;
@@ -89,6 +87,15 @@ class HomeScreen extends ConsumerWidget {
             dailySteps: effectiveSteps,
           );
 
+    final advice = weather == null
+        ? null
+        : ComfortService.evaluate(
+            weather,
+            heartRate: evalHr,
+            personalOffset: personalOffset,
+            mlAdjustment: mlAdj,
+          );
+
     return Scaffold(
       backgroundColor: p.background,
       body: SafeArea(
@@ -97,11 +104,11 @@ class HomeScreen extends ConsumerWidget {
           onRefresh: () => _refresh(ref),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 20),
+            padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Üst başlık
+                // 1) Üst başlık ve konum
                 Row(
                   children: [
                     Expanded(
@@ -118,9 +125,10 @@ class HomeScreen extends ConsumerWidget {
                               color: p.textPrimary,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Row(
                             children: [
-                              Icon(Icons.location_on, size: 14, color: p.primary),
+                              Icon(Icons.location_on_rounded, size: 14, color: p.primary),
                               const SizedBox(width: 4),
                               Expanded(child: _buildLocationText(locationAsync, p)),
                             ],
@@ -128,17 +136,25 @@ class HomeScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Tema',
-                      onPressed: () => ref.read(themeModeProvider.notifier).cycle(),
-                      icon: Icon(_themeIcon(themeMode), color: p.textPrimary),
+                    _HeaderIconButton(
+                      tooltip: 'Tema değiştir',
+                      icon: _themeIcon(themeMode),
+                      onTap: () => ref.read(themeModeProvider.notifier).cycle(),
                     ),
-                    Icon(Icons.notifications_none, color: p.textPrimary),
+                    const SizedBox(width: 8),
+                    _HeaderIconButton(
+                      tooltip: 'Bildirim ayarları',
+                      icon: Icons.notifications_none_rounded,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                // Dış hava durumu kartı
+                // 2) Gradyan Termal Hero Alanı (Hava + Bütünleşik Konfor Rozeti)
                 if (weatherAsync.hasError && !isLoading)
                   _buildErrorCard(
                     weatherAsync.error,
@@ -148,185 +164,38 @@ class HomeScreen extends ConsumerWidget {
                         ? () => requestLocationPermission(ref)
                         : null,
                   )
-                else if (weather == null)
+                else if (weather == null || advice == null)
                   SizedBox(
-                    height: 180,
+                    height: 210,
                     child: Center(child: CircularProgressIndicator(color: p.primary)),
                   )
-                else
-                  _buildWeatherCard(weather, isLoading, () => _refresh(ref)),
-                const SizedBox(height: 24),
+                else ...[
+                  _buildThermalHeroCard(weather, advice, isLoading, () => _refresh(ref)),
+                  const SizedBox(height: 16),
 
-                // Sağlık verileri başlığı ve Akıllı Saat Bağla butonu
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Sağlık Verileriniz',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                    ),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: !bio.connected
-                          ? () async {
-                              final ok =
-                                  await ref.read(biometricsProvider.notifier).connectWatch();
-                              if (ok) {
-                                await ref.read(stepsProvider.notifier).syncWithHealthConnect();
-                              }
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    ok
-                                        ? 'Akıllı saat bağlandı; Health Connect verileri çekiliyor.'
-                                        : 'Health Connect izni verilmedi; tüm saat verileri 0 olarak kalacak.',
-                                  ),
-                                ),
-                              );
-                            }
-                          : () => ref.read(biometricsProvider.notifier).refreshNow(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: !bio.connected
-                              ? p.primary
-                              : Colors.green.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              !bio.connected ? Icons.watch : Icons.check_circle_outline,
-                              size: 14,
-                              color: !bio.connected ? Colors.white : Colors.green.shade700,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              !bio.connected ? 'Akıllı Saat Bağla' : 'Saat Bağlı',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: !bio.connected ? Colors.white : Colors.green.shade700,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                AdaptiveGrid(
-                  children: [
-                    DataCard(
-                      title: 'Kalp Atış Hızı',
-                      value: '$effectiveHr',
-                      unit: 'bpm',
-                      icon: Icons.favorite,
-                      iconColor: Colors.redAccent,
-                    ),
-                    DataCard(
-                      title: 'Vücut Sıcaklığı',
-                      value: effectiveTemp.toStringAsFixed(1),
-                      unit: '°C (tahmini)',
-                      icon: Icons.device_thermostat,
-                      iconColor: Colors.blueAccent,
-                    ),
-                    DataCard(
-                      title: 'Adım Sayısı (bugün)',
-                      value: _formatSteps(effectiveSteps),
-                      unit: 'adım',
-                      icon: Icons.directions_walk,
-                      iconColor: Colors.orange,
-                    ),
-                    DataCard(
-                      title: 'Aktif Kalori',
-                      value: '$effectiveCalories',
-                      unit: 'kcal',
-                      icon: Icons.local_fire_department,
-                      iconColor: Colors.deepOrange,
-                    ),
-                    DataCard(
-                      title: 'Aktif Süre',
-                      value: '$effectiveActiveMin',
-                      unit: 'dk',
-                      icon: Icons.timer_outlined,
-                      iconColor: Colors.teal,
-                    ),
-                    DataCard(
-                      title: 'Uyku Süresi',
-                      value: effectiveSleep.toStringAsFixed(1),
-                      unit: 'saat',
-                      icon: Icons.bedtime_outlined,
-                      iconColor: Colors.indigo,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // Çevresel veriler (canlı)
-                Text(
-                  'Çevresel Veriler',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                AdaptiveGrid(
-                  children: [
-                    DataCard(
-                      title: 'Hava Kalitesi',
-                      value: weather?.aqiLabel ?? '--',
-                      unit: aqi != null ? 'AQI $aqi' : '',
-                      icon: Icons.eco,
-                      iconColor: _aqiColor(aqi),
-                    ),
-                    DataCard(
-                      title: 'Nem Oranı',
-                      value: weather != null ? '%${weather.humidity}' : '--',
-                      icon: Icons.water_drop,
-                      iconColor: Colors.blue,
-                    ),
-                    DataCard(
-                      title: 'Rüzgar Hızı',
-                      value: weather != null ? '${(weather.windSpeed * 3.6).round()}' : '--',
-                      unit: 'km/sa',
-                      icon: Icons.air,
-                      iconColor: Colors.purpleAccent,
-                    ),
-                    DataCard(
-                      title: 'Basınç',
-                      value: weather != null ? '${weather.pressure.round()}' : '--',
-                      unit: 'hPa',
-                      icon: Icons.compress,
-                      iconColor: Colors.brown,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // Konfor analizi ve giyim önerisi
-                if (weather != null)
-                  _buildComfortCard(
-                    ComfortService.evaluate(
-                      weather,
-                      heartRate: evalHr,
-                      personalOffset: personalOffset,
-                      mlAdjustment: mlAdj,
-                    ),
-                    p,
-                  ),
+                  // 3) Doğrudan Kombin Kartı (Ana Ekranda Görsel Kıyafet Önerisi)
+                  _buildOutfitShowcaseCard(advice, p),
+                ],
                 const SizedBox(height: 16),
-                _buildFeedbackCard(context, ref, p, weather != null),
+
+                // 4) Birleşik Saat & Aktivite Kartı
+                _buildWatchActivityCard(
+                  context: context,
+                  ref: ref,
+                  p: p,
+                  connected: bio.connected,
+                  heartRate: effectiveHr,
+                  steps: effectiveSteps,
+                  bodyTemp: effectiveTemp,
+                  calories: effectiveCalories,
+                  activeMin: effectiveActiveMin,
+                  sleepHours: effectiveSleep,
+                ),
+                const SizedBox(height: 16),
+
+                // 5) Hızlı Durum Kartı (Tek Dokunuşla Geri Bildirim)
+                _buildQuickFeedbackCard(context, ref, p, weather != null),
+                const SizedBox(height: 12),
               ],
             ),
           ),
@@ -338,16 +207,16 @@ class HomeScreen extends ConsumerWidget {
   IconData _themeIcon(ThemeMode mode) {
     switch (mode) {
       case ThemeMode.light:
-        return Icons.light_mode_outlined;
+        return Icons.light_mode_rounded;
       case ThemeMode.dark:
-        return Icons.dark_mode_outlined;
+        return Icons.dark_mode_rounded;
       case ThemeMode.system:
-        return Icons.brightness_auto_outlined;
+        return Icons.brightness_auto_rounded;
     }
   }
 
   Widget _buildLocationText(AsyncValue<String> locationAsync, AppPalette p) {
-    final style = TextStyle(color: p.textSecondary, fontSize: 14);
+    final style = TextStyle(color: p.textSecondary, fontSize: 13);
     return locationAsync.when(
       data: (name) => Text(name, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
       loading: () => Text('Konum aranıyor...', style: style),
@@ -355,86 +224,204 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeatherCard(WeatherModel w, bool isLoading, VoidCallback onRefresh) {
+  /// Hissedilen sıcaklığa göre renk değiştiren gradyan hero kartı.
+  Widget _buildThermalHeroCard(
+    WeatherModel w,
+    ComfortAdvice advice,
+    bool isLoading,
+    VoidCallback onRefresh,
+  ) {
+    final shadowColor = AppTheme.thermalShadowColor(w.feelsLike);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.teal.shade400, Colors.teal.shade200],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
+        gradient: AppTheme.thermalGradient(w.feelsLike),
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: shadowColor.withValues(alpha: 0.28),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Üst satır: Canlı etiket + güncelleme saati + yenile butonu
           Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Dış Hava Durumu (Canlı)',
-                  style: TextStyle(color: Colors.white, fontSize: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.sensors, color: Colors.white, size: 13),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Canlı · ${_formatTime(w.updatedAt)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const Spacer(),
               _RefreshButton(loading: isLoading, onPressed: onRefresh),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+
+          // Orta satır: Büyük derece + hissedilen + hava durumu ikonu
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${w.temperature.round()}°C',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 48,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '${w.temperature.round()}°',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 52,
+                            height: 1.0,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Hissedilen ${w.feelsLike.round()}°C',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.92),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 4),
                     Text(
                       w.description,
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        fontSize: 15,
+                      ),
                     ),
                   ],
                 ),
               ),
-              Icon(w.icon, color: Colors.white.withValues(alpha: 0.9), size: 64),
+              Icon(w.icon, color: Colors.white.withValues(alpha: 0.92), size: 60),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+
+          // Bütünleşik Konfor Durumu Rozeti
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(advice.icon, color: advice.color, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Konfor: ${advice.level}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'Isıl his: ${advice.sensation}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    '${advice.score}/100',
+                    style: TextStyle(
+                      color: shadowColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Alt atmosferik özet şeridi
           Row(
             children: [
-              _weatherDetail(Icons.thermostat, 'Hissedilen', '${w.feelsLike.round()}°C'),
-              _weatherDetail(Icons.water_drop, 'Nem', '%${w.humidity}'),
-              _weatherDetail(Icons.air, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/sa'),
-              _weatherDetail(Icons.wb_sunny, 'UV İndeksi', '${w.uvIndex.round()} (${w.uvLabel})'),
+              _heroStat(Icons.water_drop_rounded, 'Nem', '%${w.humidity}'),
+              _heroStat(Icons.air_rounded, 'Rüzgar', '${(w.windSpeed * 3.6).round()} km/s'),
+              _heroStat(Icons.wb_sunny_rounded, 'UV', '${w.uvIndex.round()} (${w.uvLabel})'),
+              _heroStat(Icons.eco_rounded, 'Hava', w.aqiLabel),
             ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Son güncelleme: ${_formatTime(w.updatedAt)}',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 11),
           ),
         ],
       ),
     );
   }
 
-  Widget _weatherDetail(IconData icon, String label, String value) {
+  Widget _heroStat(IconData icon, String label, String value) {
     return Expanded(
       child: Column(
         children: [
-          Icon(icon, color: Colors.white, size: 20),
-          const SizedBox(height: 4),
+          Icon(icon, color: Colors.white.withValues(alpha: 0.9), size: 17),
+          const SizedBox(height: 3),
           Text(
             label,
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 10),
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.78), fontSize: 10),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -442,10 +429,408 @@ class HomeScreen extends ConsumerWidget {
               value,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.bold,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Doğrudan Ana Sayfa'da görsel kıyafet parçalarını gösteren kombin kartı.
+  Widget _buildOutfitShowcaseCard(ComfortAdvice advice, AppPalette p) {
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: p.primarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.checkroom_rounded, color: p.primary, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bugün Ne Giysem?',
+                      style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                    ),
+                    Text(
+                      advice.headline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.bold,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Yatay kaydırılabilir kıyafet kutucukları
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (int i = 0; i < advice.outfit.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  _HomeOutfitTile(item: advice.outfit[i], p: p),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            advice.detail,
+            style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+          ),
+          if (advice.tips.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: advice.tips
+                  .map(
+                    (tip) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: p.primarySoft,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        tip,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: p.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Akıllı saat bağlantısı, nabız, adım ve diğer biyometrik verileri tek kartta toplar.
+  Widget _buildWatchActivityCard({
+    required BuildContext context,
+    required WidgetRef ref,
+    required AppPalette p,
+    required bool connected,
+    required int heartRate,
+    required int steps,
+    required double bodyTemp,
+    required int calories,
+    required int activeMin,
+    required double sleepHours,
+  }) {
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Üst başlık: Saat durumu + Bağla / Yenile aksiyonu
+          Row(
+            children: [
+              Icon(Icons.watch_rounded, color: p.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Saat & Aktivite',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.bold,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              if (!connected)
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () async {
+                    final ok = await ref.read(biometricsProvider.notifier).connectWatch();
+                    if (ok) {
+                      await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                    }
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Akıllı saat bağlandı; Health Connect verileri çekiliyor.'
+                              : 'Health Connect izni verilmedi; saat verileri 0 kalacak.',
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: p.primary,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.link_rounded, size: 14, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text(
+                          'Saati Bağla',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 8, color: Color(0xFF10B981)),
+                      SizedBox(width: 5),
+                      Text(
+                        'Saat Bağlı',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF059669),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () async {
+                    await ref.read(biometricsProvider.notifier).refreshNow();
+                    await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: p.background,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Icon(Icons.sync_rounded, size: 16, color: p.textPrimary),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Öne çıkan 2 ana metrik: Nabız ve Günlük Adım
+          Row(
+            children: [
+              Expanded(
+                child: _PrimaryMetricBox(
+                  icon: Icons.favorite_rounded,
+                  iconColor: const Color(0xFFEF4444),
+                  label: 'Kalp Atış Hızı',
+                  value: '$heartRate',
+                  unit: 'bpm',
+                  p: p,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _PrimaryMetricBox(
+                  icon: Icons.directions_walk_rounded,
+                  iconColor: const Color(0xFFF97316),
+                  label: 'Bugünkü Adım',
+                  value: _formatSteps(steps),
+                  unit: 'adım',
+                  p: p,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Alt ikincil biyometri satırı: Vücut Isısı, Kalori, Aktif Süre, Uyku
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.background,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                _MiniBiometricItem(
+                  icon: Icons.thermostat_rounded,
+                  color: const Color(0xFF3B82F6),
+                  label: 'Vücut Isısı',
+                  value: '${bodyTemp.toStringAsFixed(1)}°',
+                  p: p,
+                ),
+                _MiniBiometricItem(
+                  icon: Icons.local_fire_department_rounded,
+                  color: const Color(0xFFEA580C),
+                  label: 'Kalori',
+                  value: '$calories kcal',
+                  p: p,
+                ),
+                _MiniBiometricItem(
+                  icon: Icons.timer_rounded,
+                  color: const Color(0xFF0D9488),
+                  label: 'Aktif',
+                  value: '$activeMin dk',
+                  p: p,
+                ),
+                _MiniBiometricItem(
+                  icon: Icons.bedtime_rounded,
+                  color: const Color(0xFF6366F1),
+                  label: 'Uyku',
+                  value: '${sleepHours.toStringAsFixed(1)} sa',
+                  p: p,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Hızlı termal his geri bildirim kartı.
+  Widget _buildQuickFeedbackCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette p,
+    bool enabled,
+  ) {
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Şu An Nasıl Hissediyorsun?',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tek dokunuşla bildir, modelin seni tanısın.',
+                      style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const FeedbackScreen()),
+                ),
+                child: const Text('Detaylı form'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (int i = 0; i < feedbackOptions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Material(
+                    color: p.background,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: p.border),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: !enabled
+                          ? null
+                          : () async {
+                              final opt = feedbackOptions[i];
+                              final ok = await submitFeedback(
+                                ref,
+                                vote: opt.$1,
+                                activity: 'Belirtilmedi',
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Geri bildirim kaydedildi: ${opt.$3}'
+                                        : 'Hava verisi henüz alınamadı.',
+                                  ),
+                                ),
+                              );
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(feedbackOptions[i].$2, style: const TextStyle(fontSize: 22)),
+                              const SizedBox(height: 4),
+                              Text(
+                                feedbackOptions[i].$3,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w500,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -464,7 +849,7 @@ class HomeScreen extends ConsumerWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.red.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
       ),
       child: Column(
@@ -499,182 +884,231 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildComfortCard(ComfortAdvice a, AppPalette p) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: a.color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: a.color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: a.color, shape: BoxShape.circle),
-                child: Icon(a.icon, color: Colors.white),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${a.level} · Konfor skoru ${a.score}/100',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Isıl his: ${a.sensation}',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            a.headline,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            a.detail,
-            style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
-          ),
-          if (a.tips.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: a.tips
-                  .map(
-                    (tip) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: p.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Text(tip, style: TextStyle(fontSize: 11, color: p.textPrimary)),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFeedbackCard(BuildContext context, WidgetRef ref, AppPalette p, bool enabled) {
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Kişisel Konfor Durumu',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const FeedbackScreen()),
-                ),
-                child: const Text('Ayrıntılı form'),
-              ),
-            ],
-          ),
-          Text(
-            'Şu an nasıl hissediyorsun? Cevapların önerileri sana göre ayarlar.',
-            style: TextStyle(fontSize: 12, color: p.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          AdaptiveGrid(
-            minItemWidth: 90,
-            maxColumns: 5,
-            spacing: 8,
-            children: [
-              for (final o in feedbackOptions)
-                Material(
-                  color: p.background,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: p.border),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: !enabled
-                        ? null
-                        : () async {
-                            final ok = await submitFeedback(
-                              ref,
-                              vote: o.$1,
-                              activity: 'Belirtilmedi',
-                            );
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  ok ? 'Geri bildirim kaydedildi: ${o.$3}' : 'Hava verisi henüz yok.',
-                                ),
-                              ),
-                            );
-                          },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(o.$2, style: const TextStyle(fontSize: 26)),
-                            const SizedBox(height: 3),
-                            Text(
-                              o.$3,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                height: 1.15,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Color _aqiColor(int? aqi) {
-    if (aqi == null) return Colors.grey;
-    if (aqi <= 40) return Colors.green;
-    if (aqi <= 60) return Colors.orange;
-    return Colors.red;
-  }
-
   String _formatTime(DateTime t) {
     final h = t.hour.toString().padLeft(2, '0');
     final m = t.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+class _HeaderIconButton extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _HeaderIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: p.card,
+        shape: CircleBorder(side: BorderSide(color: p.border)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Icon(icon, size: 20, color: p.textPrimary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeOutfitTile extends StatelessWidget {
+  final OutfitItem item;
+  final AppPalette p;
+
+  const _HomeOutfitTile({required this.item, required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 92,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: p.background,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            alignment: Alignment.center,
+            child: item.asset != null
+                ? Image.asset(
+                    item.asset!,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) =>
+                        const Icon(Icons.checkroom, color: Colors.black45, size: 26),
+                  )
+                : Text(item.emoji ?? '•', style: const TextStyle(fontSize: 26)),
+          ),
+          const SizedBox(height: 6),
+          if (item.category.isNotEmpty)
+            Text(
+              item.category,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: p.primary,
+              ),
+            ),
+          const SizedBox(height: 2),
+          Text(
+            item.label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.15,
+              fontWeight: FontWeight.w500,
+              color: p.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrimaryMetricBox extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+  final String unit;
+  final AppPalette p;
+
+  const _PrimaryMetricBox({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.p,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: iconColor.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(fontSize: 11, color: p.textSecondary)),
+                  const SizedBox(height: 2),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        value,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        unit,
+                        style: TextStyle(fontSize: 11, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniBiometricItem extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+  final AppPalette p;
+
+  const _MiniBiometricItem({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.value,
+    required this.p,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 17),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9.5, color: p.textSecondary),
+          ),
+          const SizedBox(height: 1),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.bold,
+                color: p.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -689,7 +1123,7 @@ class _RefreshButton extends StatelessWidget {
     return Tooltip(
       message: 'Yenile',
       child: Material(
-        color: Colors.white.withValues(alpha: 0.25),
+        color: Colors.white.withValues(alpha: 0.22),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -698,11 +1132,11 @@ class _RefreshButton extends StatelessWidget {
             padding: const EdgeInsets.all(8),
             child: loading
                 ? const SizedBox(
-                    width: 20,
-                    height: 20,
+                    width: 18,
+                    height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
-                : const Icon(Icons.refresh, color: Colors.white, size: 20),
+                : const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
           ),
         ),
       ),

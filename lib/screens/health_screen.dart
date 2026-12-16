@@ -279,7 +279,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
         actions: [
           IconButton(
             tooltip: 'Sağlık verilerini yenile',
-            icon: Icon(Icons.sync, color: p.textPrimary),
+            icon: Icon(Icons.sync_rounded, color: p.textPrimary),
             onPressed: () async {
               await ref.read(biometricsProvider.notifier).refreshNow();
               if (ref.read(biometricsProvider).connected) {
@@ -308,35 +308,43 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
               onNext: () => notifier.shift(1),
               onPickDate: () => _pickDate(context, sel),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             if (!bio.connected)
               AppCard(
                 color: p.primarySoft,
-                borderColor: p.primary.withValues(alpha: 0.35),
+                borderColor: p.primary.withValues(alpha: 0.30),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.watch_off_outlined, color: p.primary),
-                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: p.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(Icons.watch_off_rounded, color: p.primary, size: 20),
+                        ),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             'Akıllı Saat Bağlı Değil',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
+                              fontSize: 15,
                               color: p.textPrimary,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       'Simülasyon verisi kapalıdır. Uyku, kalori, adım, nabız ve aktif süre verilerinin geçmişiyle birlikte çekilmesi için akıllı saatinizi bağlayın.',
                       style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
@@ -349,7 +357,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
                           if (!mounted) return;
                           setState(() => _refreshNonce++);
                         },
-                        icon: const Icon(Icons.watch),
+                        icon: const Icon(Icons.watch_rounded),
                         label: const Text('Akıllı Saat Bağla'),
                       ),
                     ),
@@ -358,21 +366,69 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
               )
             else
               InfoNote(
-                icon: Icons.watch_outlined,
+                icon: Icons.watch_rounded,
                 text:
                     'Tüm veriler ${bio.sourceLabel} üzerinden geçmişiyle birlikte çekiliyor. Vücut sıcaklığı saat verilerinden tahmini hesaplanır.',
               ),
             const SizedBox(height: 16),
+
+            // 2x2 Dönem Özeti Kartları
+            AdaptiveGrid(
+              minItemWidth: 145,
+              maxColumns: 2,
+              spacing: 10,
+              children: [
+                _SummaryTile(
+                  Icons.directions_walk_rounded,
+                  const Color(0xFFF97316),
+                  isDay
+                      ? 'Günlük Adım'
+                      : (isWeek ? 'Haftalık Ort. Adım' : 'Aylık Ort. Adım'),
+                  formatInt(stepsMetric),
+                  isDay ? 'adım' : 'adım / gün',
+                ),
+                _SummaryTile(
+                  Icons.local_fire_department_rounded,
+                  const Color(0xFFEA580C),
+                  isDay
+                      ? 'Günlük Kalori'
+                      : (isWeek ? 'Haftalık Ort. Kalori' : 'Aylık Ort. Kalori'),
+                  '$caloriesMetric',
+                  isDay ? 'kcal' : 'kcal / gün',
+                ),
+                _SummaryTile(
+                  Icons.timer_rounded,
+                  const Color(0xFF0D9488),
+                  isDay
+                      ? 'Aktif Süre'
+                      : (isWeek ? 'Haftalık Ort. Aktif' : 'Aylık Ort. Aktif'),
+                  '$activeMinutesMetric',
+                  isDay ? 'dk' : 'dk / gün',
+                ),
+                _SummaryTile(
+                  Icons.bedtime_rounded,
+                  const Color(0xFF6366F1),
+                  isDay
+                      ? 'Uyku'
+                      : (isWeek ? 'Haftalık Ort. Uyku' : 'Aylık Ort. Uyku'),
+                  sleepMetric.toStringAsFixed(1),
+                  isDay ? 'saat' : 'saat / gün',
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // Trend Grafikleri
             _MetricCard(
               title: 'Kalp Atış Hızı',
               badge: avgBadge,
-              icon: Icons.favorite,
-              color: Colors.redAccent,
+              icon: Icons.favorite_rounded,
+              color: const Color(0xFFEF4444),
               value: hrDisplay,
               unit: 'bpm',
               chart: TrendLineChart(
                 spots: hr,
-                color: Colors.redAccent,
+                color: const Color(0xFFEF4444),
                 maxX: maxX,
                 interval: interval,
                 xLabel: xLabel,
@@ -383,13 +439,13 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
               title: 'Vücut Sıcaklığı',
               subtitle: 'Tahmini (Saat Verisinden)',
               badge: avgBadge,
-              icon: Icons.device_thermostat,
-              color: Colors.blueAccent,
+              icon: Icons.device_thermostat_rounded,
+              color: const Color(0xFF3B82F6),
               value: tempDisplay,
               unit: '°C',
               chart: TrendLineChart(
                 spots: temp,
-                color: Colors.blueAccent,
+                color: const Color(0xFF3B82F6),
                 maxX: maxX,
                 interval: interval,
                 xLabel: xLabel,
@@ -401,60 +457,17 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
             _MetricCard(
               title: 'Aktivite Seviyesi',
               badge: activityBadge,
-              icon: Icons.directions_run,
-              color: Colors.purpleAccent,
+              icon: Icons.directions_run_rounded,
+              color: const Color(0xFFF97316),
               value: formatInt(stepsMetric),
               unit: isDay ? 'adım' : 'adım / gün',
               chart: TrendBarChart(
                 values: stepVals,
-                color: Colors.purpleAccent,
+                color: const Color(0xFFF97316),
                 interval: interval,
                 xLabel: xLabel,
                 barWidth: barWidth,
               ),
-            ),
-            const SizedBox(height: 16),
-            AdaptiveGrid(
-              minItemWidth: 120,
-              maxColumns: 4,
-              children: [
-                _SummaryTile(
-                  Icons.directions_walk,
-                  Colors.green,
-                  isDay
-                      ? 'Günlük Adım'
-                      : (isWeek ? 'Haftalık Ort. Adım' : 'Aylık Ort. Adım'),
-                  formatInt(stepsMetric),
-                  isDay ? 'adım' : 'adım / gün',
-                ),
-                _SummaryTile(
-                  Icons.local_fire_department,
-                  Colors.orange,
-                  isDay
-                      ? 'Günlük Kalori'
-                      : (isWeek ? 'Haftalık Ort. Kalori' : 'Aylık Ort. Kalori'),
-                  '$caloriesMetric',
-                  isDay ? 'kcal' : 'kcal / gün',
-                ),
-                _SummaryTile(
-                  Icons.schedule,
-                  Colors.blue,
-                  isDay
-                      ? 'Aktif Süre'
-                      : (isWeek ? 'Haftalık Ort. Aktif' : 'Aylık Ort. Aktif'),
-                  '$activeMinutesMetric',
-                  isDay ? 'dk' : 'dk / gün',
-                ),
-                _SummaryTile(
-                  Icons.bed,
-                  Colors.purple,
-                  isDay
-                      ? 'Uyku'
-                      : (isWeek ? 'Haftalık Ort. Uyku' : 'Aylık Ort. Uyku'),
-                  sleepMetric.toStringAsFixed(1),
-                  isDay ? 'saat' : 'saat / gün',
-                ),
-              ],
             ),
             const SizedBox(height: 24),
           ],
@@ -498,7 +511,7 @@ class _MetricCard extends StatelessWidget {
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(icon, color: color, size: 22),
               ),
@@ -523,12 +536,12 @@ class _MetricCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
                           color: color.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           subtitle!,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w600,
                             color: color,
                           ),
@@ -539,7 +552,18 @@ class _MetricCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(badge, style: TextStyle(fontSize: 11, color: p.textSecondary)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: p.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(fontSize: 11, color: p.textSecondary, fontWeight: FontWeight.w500),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -582,33 +606,60 @@ class _SummaryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
+        color: p.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: p.border),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Row(
         children: [
-          Icon(icon, color: color, size: 26),
-          const SizedBox(height: 6),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: p.textPrimary),
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, color: color, size: 22),
           ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: p.textPrimary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 11, color: p.textSecondary),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        value,
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        unit,
+                        style: TextStyle(fontSize: 10.5, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          Text(unit, style: TextStyle(fontSize: 11, color: p.textSecondary)),
         ],
       ),
     );

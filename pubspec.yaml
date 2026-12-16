@@ -52,17 +52,24 @@ flutter:
 
   assets:
     - assets/images/
-
+    - assets/images/icon/
+    - assets/images/outfit/
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/images/icon/ikon.jpg"
+  image_path: "assets/images/icon/app_icon.png"
+  adaptive_icon_background: "#0D9488"
+  adaptive_icon_foreground: "assets/images/icon/splash_icon.png"
   min_sdk_android: 21
 
 flutter_native_splash:
-  color: "#4CAF50"
-  image: "assets/images/icon/ikon.jpg"
-  
+  color: "#0D9488"
+  color_dark: "#0F172A"
+  image: "assets/images/icon/splash_icon.png"
+  image_dark: "assets/images/icon/splash_icon.png"
+
   android_12:
-    color: "#4CAF50"
-    image: "assets/images/icon/ikon.jpg"
+    color: "#0D9488"
+    color_dark: "#0F172A"
+    image: "assets/images/icon/splash_icon.png"
+    image_dark: "assets/images/icon/splash_icon.png"

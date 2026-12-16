@@ -80,10 +80,20 @@ class ComfortService {
   ComfortService._();
 
   static const double _idealTemp = 22.0;
-  static const String _mont = 'assets/images/mont.jpg';
-  static const String _tisort = 'assets/images/tisort.jpg';
-  static const String _pantolon = 'assets/images/pantolon.jpg';
-  static const String _ayakkabi = 'assets/images/ayakkabi.jpg';
+
+  static const String _mont = 'assets/images/outfit/mont.png';
+  static const String _ceket = 'assets/images/outfit/ceket.png';
+  static const String _kazak = 'assets/images/outfit/kazak.png';
+  static const String _tisort = 'assets/images/outfit/tisort.png';
+  static const String _pantolon = 'assets/images/outfit/pantolon.png';
+  static const String _sort = 'assets/images/outfit/sort.png';
+  static const String _bot = 'assets/images/outfit/bot.png';
+  static const String _sporAyakkabi = 'assets/images/outfit/spor_ayakkabi.png';
+  static const String _atki = 'assets/images/outfit/atki.png';
+  static const String _eldiven = 'assets/images/outfit/eldiven.png';
+  static const String _semsiye = 'assets/images/outfit/semsiye.png';
+  static const String _gozluk = 'assets/images/outfit/gozluk.png';
+  static const String _gunesKremi = 'assets/images/outfit/gunes_kremi.png';
 
   /// [personalOffset]: geri bildirimlerden öğrenilen kişisel ısıl eşik kaydırması (°C).
   /// [mlAdjustment]: Online Ridge SGD modelinin PMV düzeltmesi (-0.8 .. +0.8).
@@ -133,39 +143,39 @@ class ComfortService {
       detail = 'Termal içlik, kalın mont, bere, atkı ve eldiven giyin.';
       outfit.addAll(const [
         OutfitItem('Kalın Mont', category: 'Dış Katman', asset: _mont, clo: 0.45),
-        OutfitItem('Termal + Kazak', category: 'Üst Katman', asset: _tisort, clo: 0.35),
+        OutfitItem('Termal + Kazak', category: 'Üst Katman', asset: _kazak, clo: 0.35),
         OutfitItem('Uzun Pantolon', category: 'Alt Katman', asset: _pantolon, clo: 0.25),
-        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.05),
-        OutfitItem('Atkı', category: 'Aksesuar', emoji: '🧣', clo: 0.05),
-        OutfitItem('Eldiven', category: 'Aksesuar', emoji: '🧤', clo: 0.05),
+        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _bot, clo: 0.05),
+        OutfitItem('Atkı', category: 'Aksesuar', asset: _atki, emoji: '🧣', clo: 0.05),
+        OutfitItem('Eldiven', category: 'Aksesuar', asset: _eldiven, emoji: '🧤', clo: 0.05),
       ]);
     } else if (adjustedEff < 8) {
       headline = 'Kışlık Mont ve Kazak';
       detail = 'Mont, kalın kazak ve bere önerilir; katmanlı giyinmek ısıyı korur.';
       outfit.addAll(const [
         OutfitItem('Kışlık Mont', category: 'Dış Katman', asset: _mont, clo: 0.40),
-        OutfitItem('Kalın Kazak', category: 'Üst Katman', asset: _tisort, clo: 0.30),
+        OutfitItem('Kalın Kazak', category: 'Üst Katman', asset: _kazak, clo: 0.30),
         OutfitItem('Uzun Pantolon', category: 'Alt Katman', asset: _pantolon, clo: 0.25),
-        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.05),
-        OutfitItem('Atkı', category: 'Aksesuar', emoji: '🧣', clo: 0.05),
+        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _bot, clo: 0.05),
+        OutfitItem('Atkı', category: 'Aksesuar', asset: _atki, emoji: '🧣', clo: 0.05),
       ]);
     } else if (adjustedEff < 14) {
       headline = 'Mont veya Kalın Ceket';
       detail = 'Uzun kollu bir üstün üzerine mont ya da kalın ceket yeterli olur.';
       outfit.addAll(const [
         OutfitItem('Mont', category: 'Dış Katman', asset: _mont, clo: 0.35),
-        OutfitItem('Uzun Kollu', category: 'Üst Katman', asset: _tisort, clo: 0.25),
+        OutfitItem('Uzun Kollu', category: 'Üst Katman', asset: _kazak, clo: 0.25),
         OutfitItem('Uzun Pantolon', category: 'Alt Katman', asset: _pantolon, clo: 0.20),
-        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.04),
+        OutfitItem('Kapalı Ayakkabı', category: 'Ayakkabı', asset: _bot, clo: 0.04),
       ]);
     } else if (adjustedEff < 19) {
       headline = 'Hafif Ceket ve Uzun Kol';
       detail = 'Uzun kollu tişört veya ince kazak üzerine hafif ceket ya da hırka alın.';
       outfit.addAll(const [
-        OutfitItem('İnce Mont', category: 'Dış Katman', asset: _mont, clo: 0.25),
-        OutfitItem('Uzun Kollu Tişört', category: 'Üst Katman', asset: _tisort, clo: 0.20),
+        OutfitItem('İnce Mont', category: 'Dış Katman', asset: _ceket, clo: 0.25),
+        OutfitItem('Uzun Kollu Tişört', category: 'Üst Katman', asset: _kazak, clo: 0.20),
         OutfitItem('Uzun Pantolon', category: 'Alt Katman', asset: _pantolon, clo: 0.20),
-        OutfitItem('Spor Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.04),
+        OutfitItem('Spor Ayakkabı', category: 'Ayakkabı', asset: _sporAyakkabi, clo: 0.04),
       ]);
     } else if (adjustedEff < 25) {
       headline = 'Rahat Günlük Kıyafet';
@@ -173,7 +183,7 @@ class ComfortService {
       outfit.addAll(const [
         OutfitItem('Tişört', category: 'Üst Katman', asset: _tisort, clo: 0.15),
         OutfitItem('Pantolon', category: 'Alt Katman', asset: _pantolon, clo: 0.20),
-        OutfitItem('Spor Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.04),
+        OutfitItem('Spor Ayakkabı', category: 'Ayakkabı', asset: _sporAyakkabi, clo: 0.04),
       ]);
     } else if (adjustedEff < 30) {
       headline = 'Hafif ve Pamuklu';
@@ -181,23 +191,23 @@ class ComfortService {
       outfit.addAll(const [
         OutfitItem('Pamuklu Tişört', category: 'Üst Katman', asset: _tisort, clo: 0.12),
         OutfitItem('İnce Pantolon / Şort', category: 'Alt Katman', asset: _pantolon, clo: 0.12),
-        OutfitItem('Hafif Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.03),
+        OutfitItem('Hafif Ayakkabı', category: 'Ayakkabı', asset: _sporAyakkabi, clo: 0.03),
       ]);
     } else {
       headline = 'Çok Hafif ve Açık Renk';
       detail = 'Bol, açık renkli ve nefes alan kumaşlar giyin.';
       outfit.addAll(const [
         OutfitItem('Açık Renk Tişört', category: 'Üst Katman', asset: _tisort, clo: 0.10),
-        OutfitItem('Şort / Keten', category: 'Alt Katman', asset: _pantolon, clo: 0.08),
-        OutfitItem('Hafif Ayakkabı', category: 'Ayakkabı', asset: _ayakkabi, clo: 0.03),
+        OutfitItem('Şort / Keten', category: 'Alt Katman', asset: _sort, clo: 0.08),
+        OutfitItem('Hafif Ayakkabı', category: 'Ayakkabı', asset: _sporAyakkabi, clo: 0.03),
       ]);
     }
     if (w.isRainy) {
-      outfit.add(const OutfitItem('Şemsiye', category: 'Aksesuar', emoji: '☂️'));
+      outfit.add(const OutfitItem('Şemsiye', category: 'Aksesuar', asset: _semsiye, emoji: '☂️'));
     }
     if (w.uvIndex >= 6) {
-      outfit.add(const OutfitItem('Güneş Gözlüğü', category: 'Koruma', emoji: '🕶️'));
-      outfit.add(const OutfitItem('Güneş Kremi', category: 'Koruma', emoji: '🧴'));
+      outfit.add(const OutfitItem('Güneş Gözlüğü', category: 'Koruma', asset: _gozluk, emoji: '🕶️'));
+      outfit.add(const OutfitItem('Güneş Kremi', category: 'Koruma', asset: _gunesKremi, emoji: '🧴'));
     }
 
     // --- Isıl his ---

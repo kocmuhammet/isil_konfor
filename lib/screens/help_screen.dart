@@ -34,7 +34,7 @@ class HelpScreen extends StatelessWidget {
           ),
           children: [
             const InfoNote(
-              icon: Icons.help_outline,
+              icon: Icons.help_outline_rounded,
               text:
                   'Isıl Konfor; çevresel hava verileri, fiziksel profil bilgileriniz ve günlük aktivite düzeyinizi birleştirerek size özel termal konfor analizi ve giyim önerisi sunar.',
             ),
@@ -44,11 +44,11 @@ class HelpScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(
-                    icon: Icons.route_outlined,
-                    color: Colors.green,
+                    icon: Icons.route_rounded,
+                    color: Color(0xFF10B981),
                     title: 'Uygulama Nasıl Kullanılır?',
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   const _HelpStep(
                     step: '1',
                     title: 'Profil Bilgilerinizi Tamamlayın',
@@ -89,8 +89,8 @@ class HelpScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(
-                    icon: Icons.thermostat_outlined,
-                    color: Colors.orange,
+                    icon: Icons.thermostat_rounded,
+                    color: Color(0xFFF97316),
                     title: 'Isıl Konfor Skoru Nedir?',
                   ),
                   const SizedBox(height: 10),
@@ -102,18 +102,24 @@ class HelpScreen extends StatelessWidget {
                       color: p.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  const _BulletRow(
-                    title: '80 – 100 (İdeal Konfor):',
+                  const SizedBox(height: 12),
+                  const _ScoreRangeRow(
+                    badgeColor: Color(0xFF10B981),
+                    title: '80 – 100 (İdeal Konfor)',
                     text: 'Ortam koşulları dengelidir; standart mevsimlik kıyafetler yeterlidir.',
                   ),
-                  const _BulletRow(
-                    title: '50 – 79 (Hafif Isıl Stres):',
-                    text: 'Hafif serinlik veya sıcaklık artışı vardır; nefes alabilen veya ince ek katman önerilir.',
+                  const _ScoreRangeRow(
+                    badgeColor: Color(0xFFF59E0B),
+                    title: '50 – 79 (Hafif Isıl Stres)',
+                    text:
+                        'Hafif serinlik veya sıcaklık artışı vardır; nefes alabilen veya ince ek katman önerilir.',
                   ),
-                  const _BulletRow(
-                    title: '0 – 49 (Yüksek Isıl Stres):',
-                    text: 'Belirgin soğuk veya sıcak stresi bulunur; rüzgâr kesen katmanlı giyim ya da yüksek UV/ısı koruması gerekir.',
+                  const _ScoreRangeRow(
+                    badgeColor: Color(0xFFEF4444),
+                    title: '0 – 49 (Yüksek Isıl Stres)',
+                    text:
+                        'Belirgin soğuk veya sıcak stresi bulunur; rüzgâr kesen katmanlı giyim ya da yüksek UV/ısı koruması gerekir.',
+                    isLast: true,
                   ),
                 ],
               ),
@@ -124,8 +130,8 @@ class HelpScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(
-                    icon: Icons.quiz_outlined,
-                    color: Colors.blueAccent,
+                    icon: Icons.quiz_rounded,
+                    color: Color(0xFF0284C7),
                     title: 'Sıkça Sorulan Sorular',
                   ),
                   const SizedBox(height: 8),
@@ -159,8 +165,8 @@ class HelpScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(
-                    icon: Icons.support_agent_outlined,
-                    color: Colors.purple,
+                    icon: Icons.support_agent_rounded,
+                    color: Color(0xFF6366F1),
                     title: 'Destek ve Geri Bildirim',
                   ),
                   const SizedBox(height: 10),
@@ -174,7 +180,7 @@ class HelpScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                     onTap: () async {
                       await Clipboard.setData(
                         const ClipboardData(text: 'isilkonfor.app@gmail.com'),
@@ -189,21 +195,21 @@ class HelpScreen extends StatelessWidget {
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
+                        horizontal: 14,
+                        vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.purple.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(12),
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: Colors.purple.withOpacity(0.25),
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.25),
                         ),
                       ),
                       child: Row(
                         children: [
                           const Icon(
-                            Icons.mail_outline,
-                            color: Colors.purple,
+                            Icons.mail_rounded,
+                            color: Color(0xFF6366F1),
                             size: 20,
                           ),
                           const SizedBox(width: 10),
@@ -250,16 +256,16 @@ class HelpScreen extends StatelessWidget {
                           ),
                         );
                       },
-                      icon: const Icon(Icons.rate_review_outlined, size: 18),
+                      icon: const Icon(Icons.rate_review_rounded, size: 18),
                       label: const Text('Uygulama İçi Geri Bildirim Gönder'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.purple,
+                        foregroundColor: const Color(0xFF6366F1),
                         side: BorderSide(
-                          color: Colors.purple.withOpacity(0.4),
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.40),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                     ),
@@ -294,8 +300,8 @@ class _SectionHeader extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.14),
-            shape: BoxShape.circle,
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(icon, color: color, size: 20),
         ),
@@ -304,7 +310,7 @@ class _SectionHeader extends StatelessWidget {
           child: Text(
             title,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 15.5,
               fontWeight: FontWeight.w600,
               color: p.textPrimary,
             ),
@@ -331,20 +337,26 @@ class _HelpStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    const emerald = Color(0xFF10B981);
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: Colors.green.withOpacity(0.16),
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: emerald.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(9),
+            ),
             child: Text(
               step,
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: Colors.green,
+                color: emerald,
               ),
             ),
           ),
@@ -379,26 +391,54 @@ class _HelpStep extends StatelessWidget {
   }
 }
 
-class _BulletRow extends StatelessWidget {
+class _ScoreRangeRow extends StatelessWidget {
+  final Color badgeColor;
   final String title;
   final String text;
+  final bool isLast;
 
-  const _BulletRow({required this.title, required this.text});
+  const _ScoreRangeRow({
+    required this.badgeColor,
+    required this.title,
+    required this.text,
+    this.isLast = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: RichText(
-        text: TextSpan(
-          style: TextStyle(fontSize: 12.5, height: 1.4, color: p.textSecondary),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: p.background,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextSpan(
-              text: '• $title ',
-              style: TextStyle(fontWeight: FontWeight.w600, color: p.textPrimary),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: badgeColor,
+                ),
+              ),
             ),
-            TextSpan(text: text),
+            const SizedBox(height: 6),
+            Text(
+              text,
+              style: TextStyle(fontSize: 12.5, height: 1.4, color: p.textSecondary),
+            ),
           ],
         ),
       ),
@@ -450,7 +490,7 @@ class _FaqTile extends StatelessWidget {
             ],
           ),
         ),
-        if (!isLast) Divider(height: 1, color: p.textSecondary.withOpacity(0.15)),
+        if (!isLast) Divider(height: 1, color: p.border),
       ],
     );
   }

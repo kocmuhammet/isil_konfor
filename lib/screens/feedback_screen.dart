@@ -68,7 +68,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
     final needed = FeedbackStore.minForPersonalization - count;
 
     Widget kv(String k, String v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 5),
           child: Row(
             children: [
               Expanded(child: Text(k, style: TextStyle(fontSize: 12.5, color: p.textSecondary))),
@@ -76,7 +76,11 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                 child: Text(
                   v,
                   textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -101,7 +105,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
           padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
           children: [
             const InfoNote(
-              icon: Icons.psychology_alt_outlined,
+              icon: Icons.psychology_alt_rounded,
               text:
                   'Şu an nasıl hissettiğini bildir. Cevapların, sana özel ısıl eşiği ve '
                   'çevrimiçi makine öğrenmesi modelini eğitmek için kullanılır.',
@@ -111,16 +115,38 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Anlık Durum',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary)),
-                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.sensors_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Anlık Durum',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15.5,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   kv('Zaman (otomatik)', time),
                   kv('Dış sıcaklık', weather == null ? '--' : '${weather.temperature.round()}°C'),
                   kv('Hissedilen', weather == null ? '--' : '${weather.feelsLike.round()}°C'),
                   kv('Nem', weather == null ? '--' : '%${weather.humidity}'),
                   kv('Biyometrik kaynak', bio.sourceLabel),
                   kv('Nabız${bio.simulated ? ' (sim.)' : ''}', '${bio.heartRate} bpm'),
-                  kv('Vücut ısısı${bio.simulated ? ' (tahm.)' : ''}', '${bio.bodyTemp.toStringAsFixed(1)} °C'),
+                  kv(
+                    'Vücut ısısı${bio.simulated ? ' (tahm.)' : ''}',
+                    '${bio.bodyTemp.toStringAsFixed(1)} °C',
+                  ),
                 ],
               ),
             ),
@@ -129,12 +155,35 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Etkinlik',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary)),
-                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.directions_walk_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Etkinlik',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15.5,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: _activity,
                     isExpanded: true,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    ),
                     items: [
                       for (final a in feedbackActivities) DropdownMenuItem(value: a, child: Text(a)),
                     ],
@@ -143,9 +192,11 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            Text('Şu an nasıl hissediyorsun?',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary)),
+            const SizedBox(height: 18),
+            Text(
+              'Şu an nasıl hissediyorsun?',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
+            ),
             const SizedBox(height: 12),
             AdaptiveGrid(
               minItemWidth: 90,
@@ -166,14 +217,17 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
               controller: _note,
               maxLines: 3,
               maxLength: 200,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Ek notlar (isteğe bağlı)',
-                border: OutlineInputBorder(),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
               onPressed: (_vote == null || _sending || weather == null) ? null : _send,
               child: _sending
                   ? const SizedBox(
@@ -194,23 +248,34 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
             const SizedBox(height: 20),
             AppCard(
               color: p.primarySoft,
-              borderColor: p.primarySoft,
+              borderColor: p.primary.withValues(alpha: 0.20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.auto_graph, color: p.primary),
-                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.auto_graph_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Kişisel Isıl Eşiğin ve ML Modeli',
-                          style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     needed > 0
                         ? 'Şimdiye kadar $count geri bildirim verdin. Kişisel eşik hesabı için $needed '
@@ -252,11 +317,11 @@ class _VoteButton extends StatelessWidget {
     return Material(
       color: selected ? p.primarySoft : p.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         side: BorderSide(color: selected ? p.primary : p.border, width: selected ? 2 : 1),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
@@ -272,8 +337,8 @@ class _VoteButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                  color: p.textPrimary,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected ? p.primary : p.textPrimary,
                 ),
               ),
             ],

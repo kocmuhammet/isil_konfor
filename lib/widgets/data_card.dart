@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../utils/app_theme.dart';
 
 /// Sağlık ve çevresel veriler için tek tip kart. Açık/koyu temaya uyar,
-/// açılış animasyonu ve dar ekranlarda taşma yapmaz.
+/// dar ekranlarda taşma yapmaz.
 class DataCard extends StatelessWidget {
   final String title;
   final String value;
@@ -28,23 +28,23 @@ class DataCard extends StatelessWidget {
     return Material(
       color: p.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         side: BorderSide(color: p.border),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.14),
-                  shape: BoxShape.circle,
+                  color: iconColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, color: iconColor, size: 22),
+                child: Icon(icon, color: iconColor, size: 21),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -83,7 +83,7 @@ class DataCard extends StatelessWidget {
                           if (unit.isNotEmpty)
                             Text(
                               ' $unit',
-                              style: TextStyle(fontSize: 10, color: p.textSecondary),
+                              style: TextStyle(fontSize: 10.5, color: p.textSecondary),
                             ),
                         ],
                       ),

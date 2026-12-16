@@ -47,6 +47,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     await NotificationService.instance.applySchedule(
       daily: ref.read(notifDailyProvider),
       feedback: ref.read(notifFeedbackProvider),
+      forceReschedule: true,
     );
     await _checkStatus();
   }
@@ -126,15 +127,28 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     final p = context.palette;
     final m = _metrics;
 
-    Widget tile(
-      String title,
-      String subtitle,
-      StateNotifierProvider<BoolPrefNotifier, bool> provider, {
+    Widget tile({
+      required IconData icon,
+      required Color iconColor,
+      required String title,
+      required String subtitle,
+      required StateNotifierProvider<BoolPrefNotifier, bool> provider,
       bool reschedule = false,
     }) {
       return SwitchListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        title: Text(title, style: TextStyle(color: p.textPrimary, fontSize: 14)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        secondary: Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Icon(icon, color: iconColor, size: 20),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(color: p.textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
+        ),
         subtitle: Text(subtitle, style: TextStyle(color: p.textSecondary, fontSize: 12)),
         value: ref.watch(provider),
         onChanged: (v) async {
@@ -159,22 +173,45 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
           children: [
             if (_allowed == false) ...[
               AppCard(
-                color: Colors.orange.withOpacity(0.10),
-                borderColor: Colors.orange.withOpacity(0.35),
+                color: const Color(0xFFF97316).withValues(alpha: 0.10),
+                borderColor: const Color(0xFFF97316).withValues(alpha: 0.35),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Bildirim izni verilmemiş',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Günlük özet ve uyarıları alabilmek için bildirim izni vermeniz gerekir.',
-                      style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF97316).withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.notifications_off_rounded,
+                            color: Color(0xFFF97316),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Bildirim izni verilmemiş',
+                            style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
-                    ElevatedButton(onPressed: _grant, child: const Text('İzin ver')),
+                    Text(
+                      'Günlük özet ve uyarıları alabilmek için bildirim izni vermeniz gerekir.',
+                      style: TextStyle(fontSize: 12.5, color: p.textSecondary, height: 1.4),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      onPressed: _grant,
+                      icon: const Icon(Icons.notifications_active_rounded, size: 18),
+                      label: const Text('İzin ver'),
+                    ),
                   ],
                 ),
               ),
@@ -182,25 +219,45 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
             ],
             if (Platform.isAndroid && _allowed == true && _exactAllowed == false) ...[
               AppCard(
-                color: Colors.amber.withOpacity(0.10),
-                borderColor: Colors.amber.withOpacity(0.35),
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.10),
+                borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.35),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Tam zamanlı alarm izni kapalı',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.alarm_off_rounded,
+                            color: Color(0xFFF59E0B),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Tam zamanlı alarm izni kapalı',
+                            style: TextStyle(fontWeight: FontWeight.bold, color: p.textPrimary),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
                       '08:00, 14:00 ve 20:00 bildirimlerinin pil tasarrufuna takılmadan tam saatinde '
                       'gelmesi için "Alarmlar ve hatırlatıcılar" iznini açmanız önerilir.',
-                      style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                      style: TextStyle(fontSize: 12.5, color: p.textSecondary, height: 1.4),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
                       onPressed: _grantExactAlarm,
-                      child: const Text('Tam zamanlı izni aç'),
+                      icon: const Icon(Icons.alarm_on_rounded, size: 18),
+                      label: const Text('Tam zamanlı izni aç'),
                     ),
                   ],
                 ),
@@ -208,7 +265,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
               const SizedBox(height: 16),
             ],
             InfoNote(
-              icon: Icons.info_outline,
+              icon: Icons.info_outline_rounded,
               text:
                   'Günlük özet her gün 08:00, geri bildirim hatırlatmaları 14:00 ve 20:00\'de gelir '
                   've uygulama kapalıyken de çalışır (Aktif kurulu zamanlama: $_pendingCount). '
@@ -216,32 +273,40 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
             ),
             const SizedBox(height: 16),
             AppCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(
                 children: [
                   tile(
-                    'Günlük konfor özeti',
-                    'Her sabah 08:00, giyim önerisi hatırlatması',
-                    notifDailyProvider,
+                    icon: Icons.wb_sunny_rounded,
+                    iconColor: const Color(0xFFF59E0B),
+                    title: 'Günlük konfor özeti',
+                    subtitle: 'Her sabah 08:00, giyim önerisi hatırlatması',
+                    provider: notifDailyProvider,
                     reschedule: true,
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 16, endIndent: 16, color: p.border),
                   tile(
-                    'Aşırı hava uyarıları',
-                    'Aşırı sıcak/soğuk, yüksek UV, kötü hava kalitesi, yağış',
-                    notifExtremeProvider,
+                    icon: Icons.thunderstorm_rounded,
+                    iconColor: const Color(0xFF0284C7),
+                    title: 'Aşırı hava uyarıları',
+                    subtitle: 'Aşırı sıcak/soğuk, yüksek UV, kötü hava kalitesi, yağış',
+                    provider: notifExtremeProvider,
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 16, endIndent: 16, color: p.border),
                   tile(
-                    'Sağlık uyarıları',
-                    'Yüksek nabız gibi olağan dışı değişimler',
-                    notifHealthProvider,
+                    icon: Icons.favorite_rounded,
+                    iconColor: const Color(0xFFEF4444),
+                    title: 'Sağlık uyarıları',
+                    subtitle: 'Yüksek nabız gibi olağan dışı değişimler',
+                    provider: notifHealthProvider,
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 16, endIndent: 16, color: p.border),
                   tile(
-                    'Konfor geri bildirimi',
-                    '14:00 ve 20:00 hatırlatması: nasıl hissediyorsun?',
-                    notifFeedbackProvider,
+                    icon: Icons.thermostat_auto_rounded,
+                    iconColor: p.primary,
+                    title: 'Konfor geri bildirimi',
+                    subtitle: '14:00 ve 20:00 hatırlatması: nasıl hissediyorsun?',
+                    provider: notifFeedbackProvider,
                     reschedule: true,
                   ),
                 ],
@@ -253,14 +318,24 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Bildirim Metrikleri',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: p.textPrimary,
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.analytics_outlined, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Bildirim Metrikleri',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
                       TextButton(
@@ -269,19 +344,22 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Gösterilen: ${m?.shownCount ?? 0}  •  '
-                    'Zamanlanan: ${m?.scheduledCount ?? 0}  •  '
-                    'Dokunulan: ${m?.tappedCount ?? 0}',
-                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _MetricPill(label: 'Gösterilen', value: '${m?.shownCount ?? 0}', p: p),
+                      const SizedBox(width: 8),
+                      _MetricPill(label: 'Zamanlanan', value: '${m?.scheduledCount ?? 0}', p: p),
+                      const SizedBox(width: 8),
+                      _MetricPill(label: 'Dokunulan', value: '${m?.tappedCount ?? 0}', p: p),
+                    ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 10),
                   Text(
                     'İzin engeli: ${m?.blockedByPermissionCount ?? 0}  •  '
                     'Son gösterim: ${_formatIso(m?.lastShownAtIso)}  •  '
                     'Son dokunuş: ${_formatIso(m?.lastTappedAtIso)}',
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                   ),
                 ],
               ),
@@ -289,10 +367,11 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: _testInstant,
-              icon: const Icon(Icons.notifications_active_outlined),
+              icon: const Icon(Icons.notifications_active_rounded),
               label: const Text('Anlık test bildirimi gönder'),
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 side: BorderSide(color: p.primary),
                 foregroundColor: p.primary,
               ),
@@ -300,15 +379,61 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: _testScheduled,
-              icon: const Icon(Icons.schedule_send_outlined),
+              icon: const Icon(Icons.schedule_send_rounded),
               label: const Text('10 sn sonraya zamanlı test kur'),
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 side: BorderSide(color: p.border),
                 foregroundColor: p.textPrimary,
               ),
             ),
             const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricPill extends StatelessWidget {
+  final String label;
+  final String value;
+  final AppPalette p;
+
+  const _MetricPill({
+    required this.label,
+    required this.value,
+    required this.p,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          color: p.background,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: p.textSecondary),
+            ),
           ],
         ),
       ),

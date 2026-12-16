@@ -38,7 +38,7 @@ class AuthScaffold extends StatelessWidget {
   }
 }
 
-/// Yuvarlak logo / ikon.
+/// Modern yuvarlatılmış marka logosu / ikonu.
 class AuthLogo extends StatelessWidget {
   final IconData icon;
   final double size;
@@ -52,11 +52,25 @@ class AuthLogo extends StatelessWidget {
       height: size,
       width: size,
       decoration: BoxDecoration(
-        color: p.primarySoft,
-        shape: BoxShape.circle,
-        border: Border.all(color: p.primary.withOpacity(0.3), width: 2),
+        gradient: LinearGradient(
+          colors: [
+            p.primary.withValues(alpha: 0.18),
+            p.primarySoft,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(size * 0.30),
+        border: Border.all(color: p.primary.withValues(alpha: 0.28), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: p.primary.withValues(alpha: 0.12),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-      child: Icon(icon, size: size * 0.5, color: p.primary),
+      child: Icon(icon, size: size * 0.48, color: p.primary),
     );
   }
 }
@@ -73,7 +87,7 @@ class OrDivider extends StatelessWidget {
         Expanded(child: Divider(color: p.border, thickness: 1)),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text('veya', style: TextStyle(color: p.textSecondary)),
+          child: Text('veya', style: TextStyle(color: p.textSecondary, fontSize: 13)),
         ),
         Expanded(child: Divider(color: p.border, thickness: 1)),
       ],
@@ -113,9 +127,12 @@ class _PasswordFieldState extends State<PasswordField> {
       onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
       decoration: InputDecoration(
         labelText: widget.label,
-        border: const OutlineInputBorder(),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
         suffixIcon: IconButton(
-          icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: p.textSecondary),
+          icon: Icon(
+            _obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+            color: p.textSecondary,
+          ),
           onPressed: () => setState(() => _obscure = !_obscure),
         ),
       ),
@@ -132,7 +149,7 @@ class KvkkNotice extends StatelessWidget {
     final p = context.palette;
     return InkWell(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const KvkkScreen())),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Text.rich(
@@ -142,7 +159,11 @@ class KvkkNotice extends StatelessWidget {
               const TextSpan(text: 'Devam ederek '),
               TextSpan(
                 text: 'KVKK Aydınlatma Metni',
-                style: TextStyle(color: p.primary, decoration: TextDecoration.underline),
+                style: TextStyle(
+                  color: p.primary,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                ),
               ),
               const TextSpan(text: '\'ni okuduğunuzu kabul edersiniz.'),
             ],

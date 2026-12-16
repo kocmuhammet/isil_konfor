@@ -4,7 +4,7 @@ import '../models/history_models.dart';
 import '../utils/app_theme.dart';
 import '../utils/tr_date.dart';
 
-/// Tema uyumlu standart kart.
+/// Tema uyumlu standart kart (24px yuvarlatılmış Dinamik Termal Atmosfer stili).
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -22,13 +22,23 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? p.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: borderColor ?? p.border),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: child,
     );
@@ -49,7 +59,7 @@ class PeriodTabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: p.border.withOpacity(0.6),
+        color: p.border.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(30),
       ),
       child: Row(
@@ -72,7 +82,7 @@ class PeriodTabs extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: per == value ? FontWeight.bold : FontWeight.w500,
                       color: per == value
-                          ? (isDark ? Colors.black87 : Colors.white)
+                          ? (isDark ? const Color(0xFF042F2E) : Colors.white)
                           : p.textSecondary,
                     ),
                   ),
@@ -128,7 +138,7 @@ class PeriodHeader extends StatelessWidget {
       children: [
         InkWell(
           onTap: onPickDate,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: Icon(Icons.calendar_month, color: p.primary, size: 26),
@@ -202,10 +212,10 @@ class InfoNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: p.primarySoft,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

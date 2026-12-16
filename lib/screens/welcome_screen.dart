@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/auth_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/auth_widgets.dart';
+import '../widgets/brand_logo.dart';
 import 'login_screen.dart';
 import 'main_screen.dart';
 import 'phone_login_screen.dart';
@@ -46,7 +47,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: AuthLogo(icon: Icons.thermostat_outlined, size: 120)),
+          const Center(child: BrandLogo(size: 112)),
           const SizedBox(height: 28),
           Text.rich(
             TextSpan(
@@ -62,7 +63,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           Text(
             'Çevresel koşullar ve vücut verilerinize göre size en uygun giyim önerilerini sunuyoruz.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, color: p.textSecondary, height: 1.4),
+            style: TextStyle(fontSize: 14.5, color: p.textSecondary, height: 1.45),
           ),
           const SizedBox(height: 36),
           ElevatedButton(
@@ -74,8 +75,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 16),
               backgroundColor: p.primary,
               foregroundColor: isDark ? Colors.black87 : Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
-            child: const Text('Giriş Yap', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            child: const Text(
+              'Giriş Yap',
+              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
+            ),
           ),
           const SizedBox(height: 12),
           OutlinedButton(
@@ -86,11 +92,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
               side: BorderSide(color: p.primary, width: 1.5),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: Text(
               'Kayıt Ol',
-              style: TextStyle(fontSize: 17, color: p.primary, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16.5, color: p.primary, fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(height: 24),
@@ -99,16 +105,21 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           OutlinedButton.icon(
             onPressed: _googleLoading ? null : _google,
             icon: _googleLoading
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.g_mobiledata, size: 32, color: Colors.red),
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.g_mobiledata_rounded, size: 32, color: Colors.red),
             label: Text(
               'Google ile Devam Et',
-              style: TextStyle(fontSize: 16, color: p.textPrimary),
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: p.textPrimary),
             ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 12),
+              backgroundColor: p.card,
               side: BorderSide(color: p.border),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
           ),
           const SizedBox(height: 12),
@@ -117,15 +128,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
               context,
               MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
             ),
-            icon: Icon(Icons.phone_android, color: p.primary),
+            icon: Icon(Icons.phone_android_rounded, color: p.primary),
             label: Text(
               'Telefon ile Devam Et',
-              style: TextStyle(fontSize: 16, color: p.textPrimary),
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: p.textPrimary),
             ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
+              backgroundColor: p.card,
               side: BorderSide(color: p.border),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
           ),
           const SizedBox(height: 16),

@@ -10,12 +10,47 @@ import '../utils/tr_date.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/trend_chart.dart';
 
-const Color _good = Color(0xFF4CAF50);
-const Color _mid = Color(0xFFFF9800);
-const Color _bad = Color(0xFFF44336);
+const Color _good = Color(0xFF10B981);
+const Color _mid = Color(0xFFF59E0B);
+const Color _bad = Color(0xFFEF4444);
 
 String _label(double s) => s >= 70 ? 'İyi' : (s >= 40 ? 'Orta' : 'Kötü');
 Color _color(double s) => s >= 70 ? _good : (s >= 40 ? _mid : _bad);
+
+LinearGradient _scoreGradient(double? s) {
+  if (s == null) {
+    return const LinearGradient(
+      colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF14B8A6)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+  }
+  if (s >= 70) {
+    return const LinearGradient(
+      colors: [Color(0xFF047857), Color(0xFF0D9488), Color(0xFF10B981)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+  }
+  if (s >= 40) {
+    return const LinearGradient(
+      colors: [Color(0xFFB45309), Color(0xFFD97706), Color(0xFFF59E0B)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+  }
+  return const LinearGradient(
+    colors: [Color(0xFFB91C1C), Color(0xFFDC2626), Color(0xFFEF4444)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+}
+
+Color _scoreGlow(double? s) {
+  if (s == null || s >= 70) return const Color(0xFF0D9488);
+  if (s >= 40) return const Color(0xFFD97706);
+  return const Color(0xFFDC2626);
+}
 
 double? _mean(Iterable<double> v) {
   final list = v.toList();
@@ -232,6 +267,7 @@ class HistoryScreen extends ConsumerWidget {
 
     final maxX = ((isDay ? 24 : count) - 1).toDouble();
     final interval = isDay ? 6.0 : (sel.period == Period.week ? 1.0 : 5.0);
+    final glowColor = _scoreGlow(avgScore);
 
     return Scaffold(
       backgroundColor: p.background,
@@ -263,23 +299,57 @@ class HistoryScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Ortalama skor
-            AppCard(
+            // 1) Gradyan Ortalama Skor Hero Kartı
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: _scoreGradient(avgScore),
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [
+                  BoxShadow(
+                    color: glowColor.withValues(alpha: 0.25),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Ortalama Konfor Skoru',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Ortalama Konfor Skoru',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (avgScore != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            _label(avgScore),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: glowColor,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Wrap(
-                    spacing: 10,
-                    runSpacing: 6,
+                    spacing: 12,
+                    runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Row(
@@ -289,60 +359,64 @@ class HistoryScreen extends ConsumerWidget {
                         children: [
                           Text(
                             avgScore == null ? '0' : '${avgScore.round()}',
-                            style: TextStyle(
-                              fontSize: 40,
+                            style: const TextStyle(
+                              fontSize: 44,
+                              height: 1.0,
                               fontWeight: FontWeight.bold,
-                              color: p.textPrimary,
+                              color: Colors.white,
                             ),
                           ),
-                          Text('/100', style: TextStyle(fontSize: 16, color: p.textSecondary)),
+                          Text(
+                            ' / 100',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
                         ],
                       ),
-                      if (avgScore != null)
-                        Text(
-                          _label(avgScore).toLowerCase(),
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: _color(avgScore),
+                      if (diff != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${diff >= 0 ? '↑ +' : '↓ '}$diff  $compareText',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                     ],
                   ),
-                  if (diff != null) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: (diff >= 0 ? _good : _bad).withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '${diff >= 0 ? '↑ +' : '↓ '}$diff  $compareText',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: diff >= 0 ? _good : _bad,
-                        ),
-                      ),
+                  const SizedBox(height: 14),
+                  // Net okunabilirlik için iç grafik kutusu
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(10, 14, 14, 8),
+                    decoration: BoxDecoration(
+                      color: p.card,
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  TrendLineChart(
-                    spots: spots,
-                    color: _good,
-                    maxX: maxX,
-                    interval: interval,
-                    xLabel: xLabel,
-                    dots: !isDay,
-                    filled: true,
+                    child: TrendLineChart(
+                      spots: spots,
+                      color: glowColor,
+                      maxX: maxX,
+                      interval: interval,
+                      xLabel: xLabel,
+                      dots: !isDay,
+                      filled: true,
+                    ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
 
-            // Özet tablosu
+            // 2) Özet Tablosu
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,17 +432,26 @@ class HistoryScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _tableRow(p, 'Tarih', 'Skor', 'Durum', 'Sıcaklık', 'Adım', header: true),
-                  Divider(color: p.border, height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: p.background,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: _tableRow(p, 'Tarih', 'Skor', 'Durum', 'Sıcaklık', 'Adım', header: true),
+                  ),
+                  const SizedBox(height: 6),
                   if (rows.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text('Bu aralık için gerçek veri yok',
-                          style: TextStyle(color: p.textSecondary)),
+                      child: Text(
+                        'Bu aralık için gerçek veri yok',
+                        style: TextStyle(color: p.textSecondary),
+                      ),
                     ),
                   for (final r in rows)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                       child: _tableRow(
                         p,
                         r.label,
@@ -384,7 +467,7 @@ class HistoryScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Dağılım
+            // 3) Dağılım
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -397,7 +480,7 @@ class HistoryScreen extends ConsumerWidget {
                       color: p.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
                       SizedBox(
@@ -474,7 +557,7 @@ class HistoryScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // En konforsuz zamanlar
+            // 4) En Konforsuz Zamanlar
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,48 +572,70 @@ class HistoryScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   if (worst3.isEmpty)
-                    Text('Bu aralık için gerçek veri yok',
-                        style: TextStyle(color: p.textSecondary)),
+                    Text(
+                      'Bu aralık için gerçek veri yok',
+                      style: TextStyle(color: p.textSecondary),
+                    ),
                   for (var i = 0; i < worst3.length; i++) ...[
-                    if (i > 0) Divider(color: p.border, height: 20),
-                    Row(
-                      children: [
-                        const Icon(Icons.wb_sunny_outlined, color: _mid, size: 22),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                dayMonthWeekday(worst3[i].date),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                '${hourLabel(worst3[i].hour)} - ${worst3[i].hour + 1 == 24 ? '24:00' : hourLabel(worst3[i].hour + 1)}',
-                                style: TextStyle(fontSize: 12, color: p.textSecondary),
-                              ),
-                            ],
+                    if (i > 0) const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: p.background,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: _color(worst3[i].score).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.thermostat_auto_rounded,
+                              color: _color(worst3[i].score),
+                              size: 20,
+                            ),
                           ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text('Skor', style: TextStyle(fontSize: 11, color: p.textSecondary)),
-                            Text(
-                              '${worst3[i].score.round()}',
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  dayMonthWeekday(worst3[i].date),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${hourLabel(worst3[i].hour)} - ${worst3[i].hour + 1 == 24 ? '24:00' : hourLabel(worst3[i].hour + 1)}',
+                                  style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _color(worst3[i].score).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${worst3[i].score.round()} puan',
                               style: TextStyle(
-                                fontSize: 20,
+                                fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 color: _color(worst3[i].score),
                               ),
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -538,17 +643,24 @@ class HistoryScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Genel değerlendirme ve öneri
+            // 5) Genel Değerlendirme ve Öneri
             AppCard(
               color: p.primarySoft,
-              borderColor: p.primarySoft,
+              borderColor: p.primary.withValues(alpha: 0.20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.trending_up, color: p.primary),
-                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.trending_up_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Genel Değerlendirme',
@@ -561,7 +673,7 @@ class HistoryScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     evaluation(),
                     style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
@@ -572,14 +684,21 @@ class HistoryScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             AppCard(
               color: p.primarySoft,
-              borderColor: p.primarySoft,
+              borderColor: p.primary.withValues(alpha: 0.20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.lightbulb_outline, color: p.primary),
-                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.lightbulb_outline_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Öneri',
@@ -592,7 +711,7 @@ class HistoryScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     tip(),
                     style: TextStyle(fontSize: 12.5, color: p.textPrimary, height: 1.45),
@@ -619,6 +738,7 @@ class HistoryScreen extends ConsumerWidget {
   }) {
     final base = TextStyle(
       fontSize: header ? 11 : 12,
+      fontWeight: header ? FontWeight.w600 : FontWeight.normal,
       color: header ? p.textSecondary : p.textPrimary,
     );
     Widget cell(String t, int flex, {TextStyle? style, TextAlign align = TextAlign.center}) =>
@@ -637,8 +757,11 @@ class HistoryScreen extends ConsumerWidget {
       children: [
         cell(c1, 5, align: TextAlign.left),
         cell(c2, 3, style: header ? base : base.copyWith(fontWeight: FontWeight.bold)),
-        cell(c3, 3,
-            style: header ? base : base.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
+        cell(
+          c3,
+          3,
+          style: header ? base : base.copyWith(color: statusColor, fontWeight: FontWeight.w600),
+        ),
         cell(c4, 3),
         cell(c5, 3),
       ],
@@ -663,9 +786,16 @@ class HistoryScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          '$percent%',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.textPrimary),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '$percent%',
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: color),
+          ),
         ),
       ],
     );

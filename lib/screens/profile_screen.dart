@@ -34,11 +34,11 @@ class _Goal {
 }
 
 const List<_Goal> _allGoals = [
-  _Goal('comfort', Icons.favorite_border, 'Daha İyi Konfor', 'İdeal ısıl konforu korumak'),
-  _Goal('health', Icons.directions_run, 'Sağlıklı Yaşam', 'Sağlık verilerini optimize etmek'),
-  _Goal('clothing', Icons.checkroom, 'Doğru Giyim', 'Hava koşullarına uygun giyim'),
-  _Goal('activity', Icons.directions_walk, 'Aktif Kalmak', 'Günlük adım hedefine ulaşmak'),
-  _Goal('protection', Icons.shield_outlined, 'Isıl Stresten Korunma', 'Aşırı sıcak ve soğuktan korunmak'),
+  _Goal('comfort', Icons.favorite_rounded, 'Daha İyi Konfor', 'İdeal ısıl konforu korumak'),
+  _Goal('health', Icons.directions_run_rounded, 'Sağlıklı Yaşam', 'Sağlık verilerini optimize etmek'),
+  _Goal('clothing', Icons.checkroom_rounded, 'Doğru Giyim', 'Hava koşullarına uygun giyim'),
+  _Goal('activity', Icons.directions_walk_rounded, 'Aktif Kalmak', 'Günlük adım hedefine ulaşmak'),
+  _Goal('protection', Icons.shield_rounded, 'Isıl Stresten Korunma', 'Aşırı sıcak ve soğuktan korunmak'),
 ];
 
 class ProfileScreen extends ConsumerWidget {
@@ -93,7 +93,9 @@ class ProfileScreen extends ConsumerWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setState) {
@@ -116,17 +118,21 @@ class ProfileScreen extends ConsumerWidget {
                     TextField(
                       controller: nameC,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Ad Soyad'),
+                      decoration: InputDecoration(
+                        labelText: 'Ad Soyad',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
                     ),
+                    const SizedBox(height: 8),
                     ListTile(
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                       title: const Text('Doğum Tarihi'),
                       subtitle: Text(
                         selectedDate != null
                             ? '${selectedDate!.day}/${selectedDate!.month}/${selectedDate!.year}'
                             : 'Seçilmedi',
                       ),
-                      trailing: Icon(Icons.calendar_month, color: context.palette.primary),
+                      trailing: Icon(Icons.calendar_month_rounded, color: context.palette.primary),
                       onTap: () async {
                         final picked = await showDatePicker(
                           context: context,
@@ -137,9 +143,13 @@ class ProfileScreen extends ConsumerWidget {
                         if (picked != null) setState(() => selectedDate = picked);
                       },
                     ),
+                    const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      value: selectedGender,
-                      decoration: const InputDecoration(labelText: 'Cinsiyet'),
+                      initialValue: selectedGender,
+                      decoration: InputDecoration(
+                        labelText: 'Cinsiyet',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
                       items: const ['Erkek', 'Kadın', 'Belirtmek İstemiyorum']
                           .map((g) => DropdownMenuItem(value: g, child: Text(g)))
                           .toList(),
@@ -152,28 +162,42 @@ class ProfileScreen extends ConsumerWidget {
                           child: TextField(
                             controller: heightC,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(labelText: 'Boy (cm)', suffixText: 'cm'),
+                            decoration: InputDecoration(
+                              labelText: 'Boy (cm)',
+                              suffixText: 'cm',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: TextField(
                             controller: weightC,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(labelText: 'Kilo (kg)', suffixText: 'kg'),
+                            decoration: InputDecoration(
+                              labelText: 'Kilo (kg)',
+                              suffixText: 'kg',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                            ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton(
-                      style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 50),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
                       onPressed: () async {
                         final h = double.tryParse(heightC.text.replaceAll(',', '.'));
                         final w = double.tryParse(weightC.text.replaceAll(',', '.'));
-                        if ((h != null && (h < 100 || h > 250)) || (w != null && (w < 30 || w > 300))) {
+                        if ((h != null && (h < 100 || h > 250)) ||
+                            (w != null && (w < 30 || w > 300))) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Boy 100-250 cm, kilo 30-300 kg arasında olmalı.')),
+                            const SnackBar(
+                              content: Text('Boy 100-250 cm, kilo 30-300 kg arasında olmalı.'),
+                            ),
                           );
                           return;
                         }
@@ -210,7 +234,9 @@ class ProfileScreen extends ConsumerWidget {
 
     showModalBottomSheet<void>(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setState) {
@@ -256,7 +282,10 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton(
-                      style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 48),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
                       onPressed: selected.isEmpty
                           ? null
                           : () {
@@ -313,10 +342,24 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Kullanıcı kartı
-                AppCard(
-                  color: p.primarySoft,
-                  borderColor: p.primarySoft,
+                // 1) Gradyan Kullanıcı Hero Kartı
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF14B8A6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(26),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.25),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
                   child: Row(
                     children: [
                       _avatar(context, ref, user, p),
@@ -332,10 +375,10 @@ class ProfileScreen extends ConsumerWidget {
                                     _displayName(user),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 18,
+                                    style: const TextStyle(
+                                      fontSize: 19,
                                       fontWeight: FontWeight.bold,
-                                      color: p.textPrimary,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ),
@@ -343,44 +386,73 @@ class ProfileScreen extends ConsumerWidget {
                                 InkWell(
                                   onTap: () => _editName(context, ref, user),
                                   customBorder: const CircleBorder(),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Icon(Icons.edit_outlined, size: 18, color: p.primary),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.18),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.edit_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            if (_contact(user).isNotEmpty)
+                            if (_contact(user).isNotEmpty) ...[
+                              const SizedBox(height: 2),
                               Text(
                                 _contact(user),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: p.textSecondary),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                ),
                               ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Icon(Icons.location_on_outlined, size: 14, color: p.textSecondary),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: locationAsync.when(
-                                    data: (name) => Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                                    ),
-                                    loading: () => Text(
-                                      'Aranıyor...',
-                                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                                    ),
-                                    error: (e, s) => Text(
-                                      'Bulunamadı',
-                                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                            ],
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.location_on_rounded,
+                                    size: 14,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: locationAsync.when(
+                                      data: (name) => Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      loading: () => const Text(
+                                        'Konum aranıyor...',
+                                        style: TextStyle(fontSize: 11.5, color: Colors.white),
+                                      ),
+                                      error: (e, s) => const Text(
+                                        'Konum bulunamadı',
+                                        style: TextStyle(fontSize: 11.5, color: Colors.white),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -388,31 +460,42 @@ class ProfileScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // Kişisel bilgiler
+                // 2) Kişisel Bilgiler
                 AppCard(
                   child: Column(
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.person_outline, color: p.primary),
-                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: p.primarySoft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(Icons.person_rounded, color: p.primary, size: 20),
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Kişisel Bilgiler',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                                fontSize: 15.5,
                                 color: p.textPrimary,
                               ),
                             ),
                           ),
                           InkWell(
                             onTap: () => _showEditModal(context, ref, user),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: p.primarySoft,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                               child: Row(
                                 children: [
                                   Text(
@@ -424,7 +507,7 @@ class ProfileScreen extends ConsumerWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 4),
-                                  Icon(Icons.edit_outlined, size: 14, color: p.primary),
+                                  Icon(Icons.edit_rounded, size: 13, color: p.primary),
                                 ],
                               ),
                             ),
@@ -432,57 +515,69 @@ class ProfileScreen extends ConsumerWidget {
                         ],
                       ),
                       Divider(height: 24, color: p.border),
-                      _infoRow(p, Icons.calendar_month, 'Yaş', _calculateAge(user.birthDate)),
+                      _infoRow(p, Icons.calendar_month_rounded, 'Yaş', _calculateAge(user.birthDate)),
                       Divider(height: 16, color: p.border),
-                      _infoRow(p, Icons.transgender, 'Cinsiyet', user.gender ?? 'Girilmedi'),
-                      Divider(height: 16, color: p.border),
-                      _infoRow(p, Icons.height, 'Boy', user.height != null ? '${user.height} cm' : 'Girilmedi'),
+                      _infoRow(p, Icons.transgender_rounded, 'Cinsiyet', user.gender ?? 'Girilmedi'),
                       Divider(height: 16, color: p.border),
                       _infoRow(
                         p,
-                        Icons.monitor_weight_outlined,
+                        Icons.height_rounded,
+                        'Boy',
+                        user.height != null ? '${user.height} cm' : 'Girilmedi',
+                      ),
+                      Divider(height: 16, color: p.border),
+                      _infoRow(
+                        p,
+                        Icons.monitor_weight_rounded,
                         'Kilo',
                         user.weight != null ? '${user.weight} kg' : 'Girilmedi',
                       ),
                       Divider(height: 16, color: p.border),
                       _infoRow(
                         p,
-                        Icons.speed,
+                        Icons.speed_rounded,
                         'Vücut Kitle İndeksi (BMI)',
                         bmi == null ? 'Girilmedi' : '${bmi.toStringAsFixed(1)} ${_bmiStatus(bmi)}',
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-   // Akıllı Saat ve Veri Kaynağı
+                // 3) Akıllı Saat ve Veri Kaynağı
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.watch_outlined, color: p.primary),
-                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: p.primarySoft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(Icons.watch_rounded, color: p.primary, size: 20),
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Akıllı Saat Bağlantısı',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                                fontSize: 15.5,
                                 color: p.textPrimary,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
                         !bio.connected
                             ? 'Akıllı saat bağlı değil; tüm sağlık verileri 0 olarak gösterilir. Uyku, kalori, adım, nabız, aktif süre ve HRV verilerini geçmişiyle çekmek için saatinizi bağlayın.'
                             : 'Bağlı kaynak: ${bio.sourceLabel} · Son nabız: ${bio.heartRate} bpm · Uyku: ${bio.sleepHours.toStringAsFixed(1)} sa.',
-                        style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
+                        style: TextStyle(fontSize: 12.5, color: p.textSecondary, height: 1.4),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
@@ -505,7 +600,7 @@ class ProfileScreen extends ConsumerWidget {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.watch),
+                          icon: const Icon(Icons.watch_rounded, size: 18),
                           label: Text(
                             !bio.connected ? 'Akıllı Saat Bağla' : 'Saat Verilerini Eşitle',
                           ),
@@ -514,28 +609,39 @@ class ProfileScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // Hedefler
+                // 4) Hedefler
                 Row(
                   children: [
-                    Icon(Icons.track_changes, color: p.primary),
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: p.primarySoft,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(Icons.track_changes_rounded, color: p.primary, size: 18),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Hedeflerim',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                          fontSize: 15.5,
                           color: p.textPrimary,
                         ),
                       ),
                     ),
                     InkWell(
                       onTap: () => _showGoalsModal(context, ref),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         child: Text(
                           'Hedefleri Düzenle',
                           style: TextStyle(
@@ -560,33 +666,61 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 const SizedBox(height: 20),
 
-                // Menü
+                // 5) Menü
                 Material(
                   color: p.card,
                   clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(24),
                     side: BorderSide(color: p.border),
                   ),
                   child: Column(
                     children: [
-                      _menuTile(context, p, Icons.sentiment_satisfied_alt_outlined, 'Konfor Geri Bildirimi',
-                          const FeedbackScreen()),
-                      Divider(height: 1, indent: 56, color: p.border),
-                      _menuTile(context, p, Icons.notifications_none, 'Bildirim Ayarları',
-                          const NotificationSettingsScreen()),
-                      Divider(height: 1, indent: 56, color: p.border),
-                      _menuTile(context, p, Icons.shield_outlined, 'Veri ve Gizlilik', const PrivacyScreen()),
-                      Divider(height: 1, indent: 56, color: p.border),
-                      _menuTile(context, p, Icons.settings_outlined, 'Uygulama Ayarları', const SettingsScreen()),
-                      Divider(height: 1, indent: 56, color: p.border),
-                      _menuTile(context, p, Icons.help_outline, 'Yardım ve Destek', const HelpScreen()),
+                      _menuTile(
+                        context,
+                        p,
+                        Icons.sentiment_satisfied_alt_rounded,
+                        'Konfor Geri Bildirimi',
+                        const FeedbackScreen(),
+                      ),
+                      Divider(height: 1, indent: 60, color: p.border),
+                      _menuTile(
+                        context,
+                        p,
+                        Icons.notifications_rounded,
+                        'Bildirim Ayarları',
+                        const NotificationSettingsScreen(),
+                      ),
+                      Divider(height: 1, indent: 60, color: p.border),
+                      _menuTile(
+                        context,
+                        p,
+                        Icons.shield_rounded,
+                        'Veri ve Gizlilik',
+                        const PrivacyScreen(),
+                      ),
+                      Divider(height: 1, indent: 60, color: p.border),
+                      _menuTile(
+                        context,
+                        p,
+                        Icons.settings_rounded,
+                        'Uygulama Ayarları',
+                        const SettingsScreen(),
+                      ),
+                      Divider(height: 1, indent: 60, color: p.border),
+                      _menuTile(
+                        context,
+                        p,
+                        Icons.help_rounded,
+                        'Yardım ve Destek',
+                        const HelpScreen(),
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 20),
 
-                // Çıkış
+                // 6) Çıkış
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -599,16 +733,20 @@ class ProfileScreen extends ConsumerWidget {
                         (route) => false,
                       );
                     },
-                    icon: const Icon(Icons.logout, color: Colors.redAccent),
+                    icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
                     label: const Text(
                       'Çıkış Yap',
-                      style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: BorderSide(color: Colors.redAccent.withOpacity(0.3)),
-                      backgroundColor: Colors.redAccent.withOpacity(0.06),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.30)),
+                      backgroundColor: Colors.redAccent.withValues(alpha: 0.06),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
                   ),
                 ),
@@ -641,23 +779,32 @@ class ProfileScreen extends ConsumerWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          CircleAvatar(
-            radius: 38,
-            backgroundColor: Colors.teal.shade100,
-            backgroundImage: bytes != null ? MemoryImage(bytes) : null,
-            child: bytes == null ? const Icon(Icons.person, size: 42, color: Colors.teal) : null,
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.65), width: 2),
+            ),
+            child: CircleAvatar(
+              radius: 36,
+              backgroundColor: Colors.white,
+              backgroundImage: bytes != null ? MemoryImage(bytes) : null,
+              child: bytes == null
+                  ? const Icon(Icons.person_rounded, size: 40, color: Color(0xFF0D9488))
+                  : null,
+            ),
           ),
           Positioned(
             right: -2,
             bottom: -2,
             child: Container(
-              padding: const EdgeInsets.all(5),
+              padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: p.card,
                 shape: BoxShape.circle,
                 border: Border.all(color: p.border),
               ),
-              child: Icon(Icons.photo_camera_outlined, size: 16, color: p.primary),
+              child: Icon(Icons.photo_camera_rounded, size: 15, color: p.primary),
             ),
           ),
         ],
@@ -668,14 +815,16 @@ class ProfileScreen extends ConsumerWidget {
   void _showPhotoSheet(BuildContext context, WidgetRef ref, UserModel user, bool hasPhoto) {
     showModalBottomSheet<void>(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 8),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
+              leading: const Icon(Icons.photo_library_rounded),
               title: const Text('Galeriden seç'),
               onTap: () {
                 Navigator.pop(sheetContext);
@@ -683,7 +832,7 @@ class ProfileScreen extends ConsumerWidget {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
+              leading: const Icon(Icons.photo_camera_rounded),
               title: const Text('Fotoğraf çek'),
               onTap: () {
                 Navigator.pop(sheetContext);
@@ -692,7 +841,7 @@ class ProfileScreen extends ConsumerWidget {
             ),
             if (hasPhoto)
               ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
                 title: const Text('Fotoğrafı kaldır', style: TextStyle(color: Colors.red)),
                 onTap: () async {
                   Navigator.pop(sheetContext);
@@ -748,7 +897,9 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   Future<void> _editName(BuildContext context, WidgetRef ref, UserModel user) async {
-    final controller = TextEditingController(text: _displayName(user) == 'Kullanıcı' ? '' : _displayName(user));
+    final controller = TextEditingController(
+      text: _displayName(user) == 'Kullanıcı' ? '' : _displayName(user),
+    );
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -758,7 +909,10 @@ class ProfileScreen extends ConsumerWidget {
           autofocus: true,
           textCapitalization: TextCapitalization.words,
           maxLength: 40,
-          decoration: const InputDecoration(labelText: 'Ad Soyad'),
+          decoration: InputDecoration(
+            labelText: 'Ad Soyad',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
@@ -784,11 +938,11 @@ class ProfileScreen extends ConsumerWidget {
   Widget _infoRow(AppPalette p, IconData icon, String title, String value) {
     return Row(
       children: [
-        Icon(icon, size: 20, color: p.primary),
-        const SizedBox(width: 8),
+        Icon(icon, size: 19, color: p.primary),
+        const SizedBox(width: 10),
         Expanded(
           flex: 3,
-          child: Text(title, style: TextStyle(fontSize: 12.5, color: p.textPrimary)),
+          child: Text(title, style: TextStyle(fontSize: 13, color: p.textPrimary)),
         ),
         Expanded(
           flex: 3,
@@ -797,7 +951,11 @@ class ProfileScreen extends ConsumerWidget {
             textAlign: TextAlign.right,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.textSecondary,
+            ),
           ),
         ),
       ],
@@ -809,15 +967,18 @@ class ProfileScreen extends ConsumerWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: p.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: p.border),
       ),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
-            child: Icon(g.icon, color: Colors.white, size: 22),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: p.primarySoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(g.icon, color: p.primary, size: 22),
           ),
           const SizedBox(height: 8),
           Text(
@@ -825,7 +986,7 @@ class ProfileScreen extends ConsumerWidget {
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: p.textPrimary),
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: p.textPrimary),
           ),
           const SizedBox(height: 4),
           Text(
@@ -842,9 +1003,20 @@ class ProfileScreen extends ConsumerWidget {
 
   Widget _menuTile(BuildContext context, AppPalette p, IconData icon, String title, Widget page) {
     return ListTile(
-      leading: Icon(icon, color: p.primary),
-      title: Text(title, style: TextStyle(fontSize: 14, color: p.textPrimary)),
-      trailing: Icon(Icons.arrow_forward_ios, size: 14, color: p.textSecondary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: p.primarySoft,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(icon, color: p.primary, size: 20),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.textPrimary),
+      ),
+      trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: p.textSecondary),
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
     );
   }

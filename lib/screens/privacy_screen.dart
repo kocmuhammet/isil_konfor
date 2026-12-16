@@ -27,15 +27,19 @@ class PrivacyScreen extends ConsumerWidget {
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(text, style: const TextStyle(height: 1.4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        content: Text(text, style: const TextStyle(height: 1.45)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
               danger ? 'Sil' : 'Onayla',
-              style: TextStyle(color: danger ? Colors.red : null),
+              style: TextStyle(
+                color: danger ? Colors.red : null,
+                fontWeight: danger ? FontWeight.bold : FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -78,7 +82,8 @@ class PrivacyScreen extends ConsumerWidget {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Verilerim'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Verilerim', style: TextStyle(fontWeight: FontWeight.bold)),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -169,6 +174,18 @@ class PrivacyScreen extends ConsumerWidget {
     }
   }
 
+  Widget _iconBadge(AppPalette p, IconData icon, {Color? color}) {
+    final c = color ?? p.primary;
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: color == null ? p.primarySoft : c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: c, size: 20),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
@@ -188,30 +205,45 @@ class PrivacyScreen extends ConsumerWidget {
           padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 12),
           children: [
             const InfoNote(
-              icon: Icons.verified_user_outlined,
+              icon: Icons.verified_user_rounded,
               text:
                   '6698 sayılı KVKK kapsamında verileriniz yalnızca kişiselleştirilmiş ısıl konfor '
                   'analizi, giyim önerisi ve akademik araştırma için işlenir; reklam veya ticari amaçla paylaşılmaz.',
             ),
             const SizedBox(height: 16),
             AppCard(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 children: [
                   ListTile(
-                    leading: Icon(Icons.description_outlined, color: p.primary),
-                    title: Text('KVKK Aydınlatma Metni', style: TextStyle(color: p.textPrimary, fontSize: 14)),
-                    trailing: Icon(Icons.chevron_right, color: p.textSecondary),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: _iconBadge(p, Icons.description_rounded),
+                    title: Text(
+                      'KVKK Aydınlatma Metni',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.textSecondary),
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const KvkkScreen()),
                     ),
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 60, color: p.border),
                   SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    secondary: Icon(Icons.verified_user_outlined, color: p.primary),
-                    title: Text('Açık rıza', style: TextStyle(color: p.textPrimary, fontSize: 14)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    secondary: _iconBadge(p, Icons.verified_user_rounded),
+                    title: Text(
+                      'Açık rıza',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                     subtitle: Text(
                       'Sağlık, Health Connect ve konfor geçmişimin cihazımda saklanmasına izin veriyorum.',
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
@@ -223,7 +255,9 @@ class PrivacyScreen extends ConsumerWidget {
                       ConsentService.saveRemote(v);
                       _snack(
                         context,
-                        v ? 'Rıza verildi. Geçmiş kaydı başladı.' : 'Rıza geri çekildi. Yeni kayıt yapılmayacak.',
+                        v
+                            ? 'Rıza verildi. Geçmiş kaydı başladı.'
+                            : 'Rıza geri çekildi. Yeni kayıt yapılmayacak.',
                       );
                     },
                   ),
@@ -232,39 +266,63 @@ class PrivacyScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             AppCard(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 children: [
                   ListTile(
-                    leading: Icon(Icons.data_object, color: p.primary),
-                    title: Text('Verilerimi görüntüle', style: TextStyle(color: p.textPrimary, fontSize: 14)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: _iconBadge(p, Icons.data_object_rounded),
+                    title: Text(
+                      'Verilerimi görüntüle',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                     subtitle: Text(
                       'Hesap, profil, ML ağırlıkları ve geçmiş kayıtlarınız (kopyalanabilir)',
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.textSecondary),
                     onTap: () => _showData(context, ref),
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 60, color: p.border),
                   ListTile(
-                    leading: Icon(Icons.table_view_outlined, color: p.primary),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: _iconBadge(p, Icons.table_view_rounded),
                     title: Text(
                       'Geri bildirimleri CSV olarak kopyala',
-                      style: TextStyle(color: p.textPrimary, fontSize: 14),
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     subtitle: Text(
                       'Model analizi için (notlar hariç tutulur)',
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.textSecondary),
                     onTap: () => _copyCsv(context, ref),
                   ),
-                  Divider(height: 1, color: p.border),
+                  Divider(height: 1, indent: 60, color: p.border),
                   ListTile(
-                    leading: Icon(Icons.history_toggle_off, color: p.primary),
-                    title: Text('Yerel geçmişi sil', style: TextStyle(color: p.textPrimary, fontSize: 14)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: _iconBadge(p, Icons.history_toggle_off_rounded),
+                    title: Text(
+                      'Yerel geçmişi sil',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                     subtitle: Text(
                       'Cihazdaki konfor ve sağlık kayıtlarını siler',
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.textSecondary),
                     onTap: () => _clearLocal(context, ref),
                   ),
                 ],
@@ -272,11 +330,12 @@ class PrivacyScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             AppCard(
-              color: Colors.red.withOpacity(0.06),
-              borderColor: Colors.red.withOpacity(0.3),
-              padding: EdgeInsets.zero,
+              color: Colors.red.withValues(alpha: 0.06),
+              borderColor: Colors.red.withValues(alpha: 0.30),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: ListTile(
-                leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                leading: _iconBadge(p, Icons.delete_forever_rounded, color: Colors.red),
                 title: const Text(
                   'Hesabımı ve verilerimi sil',
                   style: TextStyle(color: Colors.red, fontSize: 14, fontWeight: FontWeight.w600),
@@ -285,6 +344,7 @@ class PrivacyScreen extends ConsumerWidget {
                   'Profil ve giriş hesabı kalıcı olarak silinir',
                   style: TextStyle(fontSize: 12, color: p.textSecondary),
                 ),
+                trailing: const Icon(Icons.chevron_right_rounded, color: Colors.red),
                 onTap: () => _deleteAccount(context, ref),
               ),
             ),
