@@ -69,6 +69,7 @@ class HomeScreen extends ConsumerWidget {
     final isLoading = weatherAsync.isLoading;
 
     final effectiveHr = bio.connected ? bio.heartRate : 0;
+    final effectiveHrv = bio.connected ? bio.hrv : 0;
     final effectiveTemp = bio.connected ? bio.bodyTemp : 0.0;
     final effectiveSteps = bio.connected ? bio.steps : 0;
     final effectiveCalories = bio.connected ? bio.activeCalories.round() : 0;
@@ -94,6 +95,8 @@ class HomeScreen extends ConsumerWidget {
             heartRate: evalHr,
             personalOffset: personalOffset,
             mlAdjustment: mlAdj,
+            hrv: effectiveHrv,
+            sleepHours: effectiveSleep,
           );
 
     return Scaffold(
@@ -173,7 +176,7 @@ class HomeScreen extends ConsumerWidget {
                   _buildThermalHeroCard(weather, advice, isLoading, () => _refresh(ref)),
                   const SizedBox(height: 16),
 
-                  // 3) Doğrudan Kombin Kartı (Ana Ekranda Görsel Kıyafet Önerisi)
+                  // 3) Doğrudan Kombin Kartı (Ana Ekranda Görsel Kıyafet Önerisi + Proaktif ΔT Uyarısı)
                   _buildOutfitShowcaseCard(advice, p),
                 ],
                 const SizedBox(height: 16),
@@ -249,7 +252,6 @@ class HomeScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Üst satır: Canlı etiket + güncelleme saati + yenile butonu
           Row(
             children: [
               Container(
@@ -280,7 +282,6 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // Orta satır: Büyük derece + hissedilen + hava durumu ikonu
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -334,7 +335,6 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // Bütünleşik Konfor Durumu Rozeti
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
@@ -399,7 +399,6 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // Alt atmosferik özet şeridi
           Row(
             children: [
               _heroStat(Icons.water_drop_rounded, 'Nem', '%${w.humidity}'),
@@ -441,6 +440,7 @@ class HomeScreen extends ConsumerWidget {
 
   /// Doğrudan Ana Sayfa'da görsel kıyafet parçalarını gösteren kombin kartı.
   Widget _buildOutfitShowcaseCard(ComfortAdvice advice, AppPalette p) {
+    final diurnal = advice.diurnal;
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -478,11 +478,25 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: p.primarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${advice.totalClo.toStringAsFixed(2)} clo',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: p.primary,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
 
-          // Yatay kaydırılabilir kıyafet kutucukları
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -499,12 +513,50 @@ class HomeScreen extends ConsumerWidget {
             advice.detail,
             style: TextStyle(fontSize: 12, color: p.textSecondary, height: 1.4),
           ),
+
+          // Proaktif gün içi ΔT katmanlama uyarısı
+          if (diurnal != null && diurnal.requiresProactiveLayering) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF97316).withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFF97316).withValues(alpha: 0.28),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.layers_rounded,
+                    size: 18,
+                    color: Color(0xFFEA580C),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      diurnal.advisoryMessage,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: p.textPrimary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           if (advice.tips.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: advice.tips
+                  .where((t) => diurnal == null || t != diurnal.advisoryMessage)
                   .map(
                     (tip) => Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -548,7 +600,6 @@ class HomeScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Üst başlık: Saat durumu + Bağla / Yenile aksiyonu
           Row(
             children: [
               Icon(Icons.watch_rounded, color: p.primary, size: 20),
@@ -650,7 +701,6 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // Öne çıkan 2 ana metrik: Nabız ve Günlük Adım
           Row(
             children: [
               Expanded(
@@ -678,7 +728,6 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // Alt ikincil biyometri satırı: Vücut Isısı, Kalori, Aktif Süre, Uyku
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             decoration: BoxDecoration(

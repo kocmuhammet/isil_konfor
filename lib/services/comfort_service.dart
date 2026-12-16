@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/weather_model.dart';
@@ -23,7 +25,69 @@ class OutfitItem {
   }) : name = name ?? label;
 }
 
-/// Konfor analizinin sonucu (ASHRAE 55 + kişisel eşik + Online Ridge SGD ML).
+/// Kapalı döngü giysi yalıtımı (I_cl) simülasyon sonucu.
+class ClothingSimulationResult {
+  final double recommendedClo;
+  final double selectedClo;
+  final double cloDelta;
+  final double tempDeltaC;
+  final double simulatedPmv;
+  final double simulatedPpd;
+  final int simulatedScore;
+  final String sensation;
+  final String interpretation;
+
+  const ClothingSimulationResult({
+    required this.recommendedClo,
+    required this.selectedClo,
+    required this.cloDelta,
+    required this.tempDeltaC,
+    required this.simulatedPmv,
+    required this.simulatedPpd,
+    required this.simulatedScore,
+    required this.sensation,
+    required this.interpretation,
+  });
+
+  bool get isModified => cloDelta.abs() >= 0.01;
+}
+
+/// Gün içi termal dalgalanma (ΔT) ve proaktif katmanlama analizi (12 saatlik pencere).
+class DiurnalThermalAnalysis {
+  final double currentFeelsLike;
+  final double minFeelsLike;
+  final double maxFeelsLike;
+  final double swingC; // max - min (°C)
+  final double dropFromNowC; // şu andan itibaren beklenen en büyük soğuma (°C)
+  final double riseFromNowC; // şu andan itibaren beklenen en büyük ısınma (°C)
+  final DateTime? minTime;
+  final DateTime? maxTime;
+  final bool hasPrecipitationAhead;
+  final DateTime? precipitationTime;
+  final bool requiresProactiveLayering;
+  final String badgeLabel;
+  final String advisoryTitle;
+  final String advisoryMessage;
+
+  const DiurnalThermalAnalysis({
+    required this.currentFeelsLike,
+    required this.minFeelsLike,
+    required this.maxFeelsLike,
+    required this.swingC,
+    required this.dropFromNowC,
+    required this.riseFromNowC,
+    this.minTime,
+    this.maxTime,
+    this.hasPrecipitationAhead = false,
+    this.precipitationTime,
+    required this.requiresProactiveLayering,
+    required this.badgeLabel,
+    required this.advisoryTitle,
+    required this.advisoryMessage,
+  });
+}
+
+/// Konfor analizinin sonucu (ASHRAE 55 + Uyku/HRV Termoregülasyon + Kişisel Eşik + Online Ridge SGD ML + ΔT DSS).
 class ComfortAdvice {
   final int score; // 0-100
   final double pmv; // -3.0 .. +3.0
@@ -43,6 +107,10 @@ class ComfortAdvice {
   final double effTemp; // kişisel kaydırma uygulanmamış etkin sıcaklık
   final double personalOffset; // °C
   final double mlAdjustment; // PMV
+  final double thermoregulationShiftC; // Uyku borcu ve HRV kaynaklı °C kayması
+  final int hrv; // ms (0 = veri yok)
+  final double sleepHours; // saat (0 = veri yok)
+  final DiurnalThermalAnalysis? diurnal; // 12 saatlik ΔT ve proaktif katman analizi
   final IconData icon;
   final Color color;
 
@@ -63,23 +131,38 @@ class ComfortAdvice {
     required this.effTemp,
     required this.personalOffset,
     required this.mlAdjustment,
+    this.thermoregulationShiftC = 0.0,
+    this.hrv = 0,
+    this.sleepHours = 0.0,
+    this.diurnal,
     required this.icon,
     required this.color,
   })  : outfits = outfit,
         riskLevel = risk;
+
+  /// Önerilen kombinin toplam ısıl yalıtım direnci (clo).
+  double get totalClo => outfit.fold<double>(0.0, (sum, item) => sum + item.clo);
+
+  /// ISO 7730 standardına göre Beklenen Memnuniyetsizlik Yüzdesi (PPD %).
+  double get ppd => ComfortService.calculatePpd(pmv);
 }
 
 /// Hibrit ısıl konfor modeli:
 ///
 /// 1. Etkin sıcaklık = hissedilen sıcaklık (nem ve rüzgarı içerir)
-///    + aktivite/nabız düzeltmesi.
-/// 2. Fiziksel PMV = (etkin sıcaklık - kişisel eşik - 21.5) / 4.2 + ML düzeltmesi.
-/// 3. Konfor skoru = ASHRAE 55 bölgesi mesafesi + UV, hava kalitesi ve yağış cezaları.
-/// 4. Düzeltilmiş etkin sıcaklığa göre 7 katmanlı kıyafet ve aksesuar seçimi.
+///    + aktivite/nabız metabolik düzeltmesi.
+/// 2. Otonom termoregülasyon = uyku borcu (<7.0 sa) ve düşük HRV (<35 ms)
+///    kaynaklı soğuk hassasiyeti kaydırması ([-1.2 °C, 0.0 °C]).
+/// 3. Fiziksel PMV = (etkin sıcaklık - kişisel eşik + termoregülasyon - 21.5) / 4.2 + ML düzeltmesi.
+/// 4. ISO 7730 PPD = 100 - 95 * exp(-0.03353 * PMV^4 - 0.2179 * PMV^2).
+/// 5. Öngörücü DSS = 12 saatlik ΔT dalgalanmasına göre proaktif katmanlama uyarısı.
 class ComfortService {
   ComfortService._();
 
   static const double _idealTemp = 22.0;
+
+  /// 1.0 clo ısıl direnç değişiminin etkin sıcaklık karşılığı (°C/clo).
+  static const double _degreesPerClo = 6.5;
 
   static const String _mont = 'assets/images/outfit/mont.png';
   static const String _ceket = 'assets/images/outfit/ceket.png';
@@ -95,13 +178,178 @@ class ComfortService {
   static const String _gozluk = 'assets/images/outfit/gozluk.png';
   static const String _gunesKremi = 'assets/images/outfit/gunes_kremi.png';
 
+  /// Simülatörde kullanıcının kombinine ekleyebileceği isteğe bağlı katmanlar.
+  static const List<OutfitItem> optionalLayers = [
+    OutfitItem('Termal İçlik', category: 'Ek Katman', asset: _kazak, clo: 0.20),
+    OutfitItem('Polar / Hırka', category: 'Ek Katman', asset: _ceket, clo: 0.22),
+    OutfitItem('İnce Rüzgarlık', category: 'Ek Katman', asset: _mont, clo: 0.18),
+  ];
+
+  /// ISO 7730 / ASHRAE 55 Predicted Percentage of Dissatisfied (PPD %) denklemi.
+  static double calculatePpd(double pmv) {
+    final p2 = pmv * pmv;
+    final p4 = p2 * p2;
+    final ppd = 100.0 - 95.0 * math.exp(-0.03353 * p4 - 0.2179 * p2);
+    return ppd.clamp(5.0, 100.0).toDouble();
+  }
+
+  /// Seçilen kıyafet kombininin toplam clo değerine göre PMV, PPD ve skoru simüle eder.
+  static ClothingSimulationResult simulateClothing({
+    required WeatherModel weather,
+    required ComfortAdvice baseAdvice,
+    required double selectedClo,
+  }) {
+    final recommendedClo = baseAdvice.totalClo;
+    final cloDelta = selectedClo - recommendedClo;
+    final tempDeltaC = cloDelta * _degreesPerClo;
+
+    final simulatedPmv =
+        (baseAdvice.pmv + tempDeltaC / 4.2).clamp(-3.0, 3.0).toDouble();
+    final simulatedPpd = calculatePpd(simulatedPmv);
+
+    final baseAdjEff = (baseAdvice.effTemp -
+            baseAdvice.personalOffset +
+            baseAdvice.thermoregulationShiftC) +
+        baseAdvice.mlAdjustment * 4.2;
+    final simAdjEff = baseAdjEff + tempDeltaC;
+
+    var raw = 100.0 - (simAdjEff - _idealTemp).abs() * 4.0;
+    if (weather.uvIndex >= 8) {
+      raw -= 10;
+    } else if (weather.uvIndex >= 6) {
+      raw -= 5;
+    }
+    final aqi = weather.aqi ?? 0;
+    if (aqi > 60) {
+      raw -= 10;
+    } else if (aqi > 40) {
+      raw -= 5;
+    }
+    if (weather.isRainy || weather.isSnowy) raw -= 5;
+    final simulatedScore = raw.clamp(0, 100).round();
+
+    final sensation = _sensationFromTemp(simAdjEff);
+
+    String interpretation;
+    if (cloDelta.abs() < 0.01) {
+      interpretation =
+          'Önerilen baz kombin seçili (${recommendedClo.toStringAsFixed(2)} clo). Memnuniyetsizlik oranı (PPD) %${simulatedPpd.toStringAsFixed(1)}.';
+    } else if (cloDelta < 0) {
+      interpretation =
+          'Yalıtım ${cloDelta.abs().toStringAsFixed(2)} clo azaldı (${tempDeltaC.toStringAsFixed(1)}°C serinleme etkisi). '
+          '${simulatedPmv < -0.5 ? 'Üşüme riski artabilir.' : 'Sıcak havalarda ferahlık sağlar.'}';
+    } else {
+      interpretation =
+          'Yalıtım +${cloDelta.toStringAsFixed(2)} clo arttı (+${tempDeltaC.toStringAsFixed(1)}°C ısı koruması). '
+          '${simulatedPmv > 0.7 ? 'Terleme riski oluşabilir.' : 'Soğuğa karşı koruma güçlendi.'}';
+    }
+
+    return ClothingSimulationResult(
+      recommendedClo: recommendedClo,
+      selectedClo: selectedClo,
+      cloDelta: cloDelta,
+      tempDeltaC: tempDeltaC,
+      simulatedPmv: double.parse(simulatedPmv.toStringAsFixed(2)),
+      simulatedPpd: double.parse(simulatedPpd.toStringAsFixed(1)),
+      simulatedScore: simulatedScore,
+      sensation: sensation,
+      interpretation: interpretation,
+    );
+  }
+
+  /// Önümüzdeki 12 saatlik penceredeki sıcaklık dalgalanmasını (ΔT) analiz eder.
+  static DiurnalThermalAnalysis? analyzeDiurnal(WeatherModel w) {
+    if (w.hourly.isEmpty) return null;
+
+    var minPt = w.hourly.first;
+    var maxPt = w.hourly.first;
+    HourlyWeatherPoint? precipPt;
+
+    for (final pt in w.hourly) {
+      if (pt.feelsLike < minPt.feelsLike) minPt = pt;
+      if (pt.feelsLike > maxPt.feelsLike) maxPt = pt;
+      if (precipPt == null && (pt.isRainy || pt.isSnowy)) {
+        precipPt = pt;
+      }
+    }
+
+    final minFeels = math.min(w.feelsLike, minPt.feelsLike);
+    final maxFeels = math.max(w.feelsLike, maxPt.feelsLike);
+    final swingC = maxFeels - minFeels;
+    final dropFromNow = math.max(0.0, w.feelsLike - minPt.feelsLike);
+    final riseFromNow = math.max(0.0, maxPt.feelsLike - w.feelsLike);
+    final newPrecipAhead = precipPt != null && !w.isRainy && !w.isSnowy;
+
+    final requiresProactive =
+        swingC >= 5.5 || dropFromNow >= 4.5 || riseFromNow >= 5.5 || newPrecipAhead;
+
+    String fmtHour(DateTime dt) => '${dt.hour.toString().padLeft(2, '0')}:00';
+
+    String title;
+    String message;
+    if (dropFromNow >= 4.5) {
+      title = 'Akşam / İlerleyen Saatlerde Soğuma Bekleniyor';
+      message =
+          'Saat ${fmtHour(minPt.time)} civarı hissedilen sıcaklık ${dropFromNow.toStringAsFixed(1)}°C düşerek '
+          '${minPt.feelsLike.round()}°C seviyesine inecek. Yanınıza çıkarılabilir bir ara katman (hırka/ince ceket) alın.';
+    } else if (riseFromNow >= 5.5) {
+      title = 'Gün İçinde Belirgin Isınma Bekleniyor';
+      message =
+          'Saat ${fmtHour(maxPt.time)} civarı hissedilen sıcaklık +${riseFromNow.toStringAsFixed(1)}°C artarak '
+          '${maxPt.feelsLike.round()}°C olacak. Terlemeyi önlemek için kolay çıkarılabilir katmanlı giyinin.';
+    } else if (swingC >= 5.5) {
+      title = 'Yüksek Gün İçi Sıcaklık Farkı (ΔT = ${swingC.toStringAsFixed(1)}°C)';
+      message =
+          'Önümüzdeki 12 saatte hissedilen sıcaklık ${minFeels.round()}°C ile ${maxFeels.round()}°C arasında değişecek. '
+          'Gün boyu konfor için soğan kabuğu (katmanlı) giyim tercih edin.';
+    } else if (newPrecipAhead) {
+      title = 'İlerleyen Saatlerde Yağış Geçişi Var';
+      message =
+          'Saat ${fmtHour(precipPt.time)} civarı yağış bekleniyor. Dışarı çıkarken yanınıza şemsiye veya suya dayanıklı dış katman alın.';
+    } else {
+      title = '12 Saatlik Termal Seyir Dengeli';
+      message =
+          'Önümüzdeki 12 saatte hissedilen sıcaklık ${minFeels.round()}°C – ${maxFeels.round()}°C aralığında dengeli seyrediyor (ΔT = ${swingC.toStringAsFixed(1)}°C).';
+    }
+
+    return DiurnalThermalAnalysis(
+      currentFeelsLike: w.feelsLike,
+      minFeelsLike: minFeels,
+      maxFeelsLike: maxFeels,
+      swingC: double.parse(swingC.toStringAsFixed(1)),
+      dropFromNowC: double.parse(dropFromNow.toStringAsFixed(1)),
+      riseFromNowC: double.parse(riseFromNow.toStringAsFixed(1)),
+      minTime: minPt.time,
+      maxTime: maxPt.time,
+      hasPrecipitationAhead: precipPt != null,
+      precipitationTime: precipPt?.time,
+      requiresProactiveLayering: requiresProactive,
+      badgeLabel: requiresProactive ? 'Katmanlı Giyim Önerisi' : 'Dengeli Seyir',
+      advisoryTitle: title,
+      advisoryMessage: message,
+    );
+  }
+
+  static String _sensationFromTemp(double t) {
+    if (t < 5) return 'Çok Soğuk';
+    if (t < 14) return 'Soğuk';
+    if (t < 19) return 'Serin';
+    if (t <= 25) return 'Nötr (İdeal)';
+    if (t <= 30) return 'Sıcak';
+    return 'Çok Sıcak';
+  }
+
   /// [personalOffset]: geri bildirimlerden öğrenilen kişisel ısıl eşik kaydırması (°C).
   /// [mlAdjustment]: Online Ridge SGD modelinin PMV düzeltmesi (-0.8 .. +0.8).
+  /// [hrv]: RMSSD kalp hızı değişkenliği (ms), 0 ise veri yok.
+  /// [sleepHours]: Son gece uyku süresi (saat), 0 ise veri yok.
   static ComfortAdvice evaluate(
     WeatherModel w, {
     int heartRate = 72,
     double personalOffset = 0.0,
     double mlAdjustment = 0.0,
+    int hrv = 0,
+    double sleepHours = 0.0,
   }) {
     var eff = w.feelsLike;
     if (heartRate >= 120) {
@@ -110,7 +358,23 @@ class ComfortService {
       eff += 3;
     }
     final rawEff = eff;
-    final personalEff = eff - personalOffset;
+
+    // Uyku borcu ve düşük HRV kaynaklı otonom termoregülasyon düzeltmesi
+    double sleepShift = 0.0;
+    if (sleepHours > 0 && sleepHours < 7.0) {
+      final deficit = (7.0 - sleepHours).clamp(0.0, 4.0);
+      sleepShift = -deficit * 0.22;
+    }
+    double hrvShift = 0.0;
+    if (hrv > 0 && hrv < 35) {
+      final fatigueRatio = ((35 - hrv) / 25.0).clamp(0.0, 1.0);
+      hrvShift = -fatigueRatio * 0.45;
+    }
+    final thermoregulationShiftC = double.parse(
+      (sleepShift + hrvShift).clamp(-1.2, 0.0).toStringAsFixed(2),
+    );
+
+    final personalEff = eff - personalOffset + thermoregulationShiftC;
 
     // PMV hesabı (fiziksel temel + çevrimiçi ML kalıntısı)
     final basePmv = (personalEff - 21.5) / 4.2;
@@ -210,26 +474,24 @@ class ComfortService {
       outfit.add(const OutfitItem('Güneş Kremi', category: 'Koruma', asset: _gunesKremi, emoji: '🧴'));
     }
 
+    // --- 12 Saatlik Gün İçi Dalgalanma Analizi ---
+    final diurnal = analyzeDiurnal(w);
+
     // --- Isıl his ---
-    String sensation;
-    if (adjustedEff < 5) {
-      sensation = 'Çok Soğuk';
-    } else if (adjustedEff < 14) {
-      sensation = 'Soğuk';
-    } else if (adjustedEff < 19) {
-      sensation = 'Serin';
-    } else if (adjustedEff <= 25) {
-      sensation = 'Nötr (İdeal)';
-    } else if (adjustedEff <= 30) {
-      sensation = 'Sıcak';
-    } else {
-      sensation = 'Çok Sıcak';
-    }
+    final sensation = _sensationFromTemp(adjustedEff);
 
     // --- İpuçları ---
     final tips = <String>[];
+    if (diurnal != null && diurnal.requiresProactiveLayering) {
+      tips.add(diurnal.advisoryMessage);
+    }
     if (heartRate >= 100) {
       tips.add('Nabzınız yüksek: vücut ısınacağı için bir kat daha ince giyinin.');
+    }
+    if (thermoregulationShiftC.abs() >= 0.1) {
+      tips.add(
+        'Uyku/HRV verilerinize göre otonom yorgunluk tespit edildi; soğuğa karşı hassasiyetiniz arttığı için ekstra katman koruyucu olur.',
+      );
     }
     if (w.isRainy) tips.add('Şemsiye veya yağmurluk alın.');
     if (w.isSnowy) tips.add('Su geçirmez ayakkabı giyin.');
@@ -296,10 +558,24 @@ class ComfortService {
       color = const Color(0xFFC62828);
     }
 
+    final totalClo = outfit.fold<double>(0.0, (s, e) => s + e.clo);
+    final ppdVal = calculatePpd(pmv);
+
     final reason =
         'Hissedilen sıcaklık ${w.feelsLike.round()}°C, nem %${w.humidity}, rüzgar ${(w.windSpeed * 3.6).round()} km/sa. '
         '${heartRate >= 100 ? 'Nabzınız $heartRate bpm olduğu için vücut ısı üretiminiz yüksek kabul edildi. ' : 'Nabzınız $heartRate bpm ile dinlenme düzeyinde. '}'
-        'Etkin sıcaklık ${adjustedEff.round()}°C; konfor aralığı (≈22°C) ile farkına göre katmanlar seçildi.';
+        'Etkin sıcaklık ${adjustedEff.round()}°C için toplam ${totalClo.toStringAsFixed(2)} clo yalıtım seçildi (ISO 7730 PPD: %${ppdVal.toStringAsFixed(1)}).';
+
+    final thermoParts = <String>[];
+    if (sleepHours > 0 && sleepHours < 7.0) {
+      thermoParts.add('uyku ${sleepHours.toStringAsFixed(1)} sa');
+    }
+    if (hrv > 0 && hrv < 35) {
+      thermoParts.add('HRV $hrv ms');
+    }
+    final thermoNote = thermoregulationShiftC.abs() >= 0.1
+        ? ' Otonom termoregülasyon düzeltmesi (${thermoParts.join(', ')}) ile etkin sıcaklık ${thermoregulationShiftC.toStringAsFixed(1)}°C kaydırıldı.'
+        : '';
 
     final personalNote = personalOffset.abs() >= 0.5
         ? ' Geri bildirimlerinizden öğrenilen kişisel eşiğiniz (${(22 + personalOffset).toStringAsFixed(1)}°C) kullanıldı.'
@@ -318,13 +594,17 @@ class ComfortService {
       detail: detail,
       tips: tips,
       outfit: outfit,
-      reason: reason + personalNote + mlNote,
+      reason: reason + thermoNote + personalNote + mlNote,
       risk: risk,
       riskLabel: riskLabel,
       riskMessage: riskMessage,
       effTemp: rawEff,
       personalOffset: personalOffset,
       mlAdjustment: mlAdjustment,
+      thermoregulationShiftC: thermoregulationShiftC,
+      hrv: hrv,
+      sleepHours: sleepHours,
+      diurnal: diurnal,
       icon: icon,
       color: color,
     );

@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/weather_model.dart';
 
-/// Open-Meteo üzerinden anlık hava durumu ve hava kalitesini çeker.
+/// Open-Meteo üzerinden anlık ve 12 saatlik hava durumu ile hava kalitesini çeker.
 /// API anahtarı gerektirmez.
 class WeatherService {
   WeatherService({http.Client? client}) : _client = client ?? http.Client();
@@ -25,6 +25,8 @@ class WeatherService {
       'longitude': longitude.toString(),
       'current':
           'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,pressure_msl,wind_speed_10m,uv_index',
+      'hourly': 'temperature_2m,apparent_temperature,weather_code',
+      'forecast_hours': '12',
       'wind_speed_unit': 'ms',
       'timezone': 'auto',
     });
@@ -36,8 +38,9 @@ class WeatherService {
       }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final current = data['current'] as Map<String, dynamic>;
+      final hourly = data['hourly'] as Map<String, dynamic>?;
       final aqi = await aqiFuture;
-      return WeatherModel.fromOpenMeteo(current, aqi: aqi);
+      return WeatherModel.fromOpenMeteo(current, aqi: aqi, hourly: hourly);
     } on SocketException {
       throw Exception('İnternet bağlantısı yok.');
     } on TimeoutException {

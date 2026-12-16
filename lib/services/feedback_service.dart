@@ -52,12 +52,16 @@ Future<bool> submitFeedback(
   final steps = ref.read(stepsProvider).steps;
   final personalOffset = ref.read(personalOffsetProvider);
   final mlModel = ref.read(thermalMlProvider);
+  final evalHrv = bio.connected ? bio.hrv : 0;
+  final evalSleep = bio.connected ? bio.sleepHours : 0.0;
 
   // Temel fiziksel değerlendirme (ML düzeltmesiz) ile hedef kalıntıyı eğit.
   final baseEval = ComfortService.evaluate(
     weather,
     heartRate: bio.heartRate,
     personalOffset: personalOffset,
+    hrv: evalHrv,
+    sleepHours: evalSleep,
   );
   await ref.read(thermalMlProvider.notifier).trainSample(
         temperatureC: weather.temperature,
@@ -69,7 +73,7 @@ Future<bool> submitFeedback(
         basePmv: baseEval.pmv,
       );
 
-  // Güncel (kişisel eşik + ML) öngörüsünü kaydet.
+  // Güncel (kişisel eşik + termoregülasyon + ML) öngörüsünü kaydet.
   final mlAdj = mlModel.predictAdjustment(
     temperatureC: weather.temperature,
     humidity: weather.humidity,
@@ -82,6 +86,8 @@ Future<bool> submitFeedback(
     heartRate: bio.heartRate,
     personalOffset: personalOffset,
     mlAdjustment: mlAdj,
+    hrv: evalHrv,
+    sleepHours: evalSleep,
   );
 
   final fb = ComfortFeedback(

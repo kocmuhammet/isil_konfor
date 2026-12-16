@@ -1,6 +1,47 @@
 import 'package:flutter/material.dart' show IconData, Icons;
 
-/// Open-Meteo'dan gelen anlık hava durumu verisi.
+/// Önümüzdeki saatler için saatlik hava durumu tahmin noktası.
+class HourlyWeatherPoint {
+  final DateTime time;
+  final double temperature; // °C
+  final double feelsLike; // °C (hissedilen)
+  final int weatherCode; // WMO kodu
+
+  const HourlyWeatherPoint({
+    required this.time,
+    required this.temperature,
+    required this.feelsLike,
+    required this.weatherCode,
+  });
+
+  bool get isRainy =>
+      (weatherCode >= 51 && weatherCode <= 67) ||
+      (weatherCode >= 80 && weatherCode <= 82) ||
+      weatherCode >= 95;
+
+  bool get isSnowy =>
+      (weatherCode >= 71 && weatherCode <= 77) ||
+      weatherCode == 85 ||
+      weatherCode == 86;
+
+  IconData get icon {
+    final c = weatherCode;
+    if (c == 0) {
+      return (time.hour >= 6 && time.hour < 19)
+          ? Icons.wb_sunny
+          : Icons.nightlight_round;
+    }
+    if (c == 1 || c == 2) return Icons.cloud_queue;
+    if (c == 3) return Icons.cloud;
+    if (c == 45 || c == 48) return Icons.blur_on;
+    if (isSnowy) return Icons.ac_unit;
+    if (c >= 95) return Icons.thunderstorm;
+    if (isRainy) return Icons.water_drop;
+    return Icons.cloud;
+  }
+}
+
+/// Open-Meteo'dan gelen anlık ve 12 saatlik hava durumu verisi.
 class WeatherModel {
   final double temperature; // °C
   final double feelsLike; // °C (hissedilen)
@@ -12,6 +53,7 @@ class WeatherModel {
   final bool isDay;
   final int? aqi; // Avrupa hava kalitesi indeksi (alınamazsa null)
   final DateTime updatedAt;
+  final List<HourlyWeatherPoint> hourly; // Önümüzdeki 12 saatlik tahmin
 
   WeatherModel({
     required this.temperature,
@@ -24,10 +66,43 @@ class WeatherModel {
     required this.isDay,
     required this.aqi,
     required this.updatedAt,
+    this.hourly = const [],
   });
 
-  factory WeatherModel.fromOpenMeteo(Map<String, dynamic> current, {int? aqi}) {
+  factory WeatherModel.fromOpenMeteo(
+    Map<String, dynamic> current, {
+    int? aqi,
+    Map<String, dynamic>? hourly,
+  }) {
     double d(String key) => (current[key] as num?)?.toDouble() ?? 0;
+
+    final parsedHourly = <HourlyWeatherPoint>[];
+    if (hourly != null) {
+      final times = hourly['time'] as List<dynamic>? ?? const [];
+      final temps = hourly['temperature_2m'] as List<dynamic>? ?? const [];
+      final feels = hourly['apparent_temperature'] as List<dynamic>? ?? const [];
+      final codes = hourly['weather_code'] as List<dynamic>? ?? const [];
+
+      final cutoff = DateTime.now().subtract(const Duration(minutes: 45));
+      for (var i = 0; i < times.length; i++) {
+        final dt = DateTime.tryParse(times[i].toString());
+        if (dt == null || dt.isBefore(cutoff)) continue;
+
+        final t = i < temps.length ? (temps[i] as num?)?.toDouble() ?? 0.0 : 0.0;
+        final f = i < feels.length ? (feels[i] as num?)?.toDouble() ?? t : t;
+        final c = i < codes.length ? (codes[i] as num?)?.toInt() ?? 0 : 0;
+
+        parsedHourly.add(
+          HourlyWeatherPoint(
+            time: dt,
+            temperature: t,
+            feelsLike: f,
+            weatherCode: c,
+          ),
+        );
+        if (parsedHourly.length >= 12) break;
+      }
+    }
 
     return WeatherModel(
       temperature: d('temperature_2m'),
@@ -40,6 +115,7 @@ class WeatherModel {
       isDay: ((current['is_day'] as num?)?.toInt() ?? 1) == 1,
       aqi: aqi,
       updatedAt: DateTime.now(),
+      hourly: parsedHourly,
     );
   }
 
