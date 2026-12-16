@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/history_models.dart';
+import '../providers/feedback_provider.dart';
 import '../providers/history_provider.dart' hide Period, PeriodSel;
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
 import '../utils/tr_date.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/trend_chart.dart';
+import 'model_analytics_screen.dart';
 
 const Color _good = Color(0xFF10B981);
 const Color _mid = Color(0xFFF59E0B);
@@ -94,6 +96,7 @@ class HistoryScreen extends ConsumerWidget {
     final sel = ref.watch(historyPeriodProvider);
     final store = ref.watch(historyStoreProvider);
     final notifier = ref.read(historyPeriodProvider.notifier);
+    final feedbackCount = ref.watch(feedbackCountProvider);
 
     final isDay = sel.period == Period.day;
     final count = sel.period.days;
@@ -279,6 +282,14 @@ class HistoryScreen extends ConsumerWidget {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'Model Performansı & XAI',
+            icon: Icon(Icons.science_outlined, color: p.primary),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ModelAnalyticsScreen()),
+            ),
+          ),
+          IconButton(
             tooltip: 'Tarih seç',
             icon: Icon(Icons.calendar_month_outlined, color: p.textPrimary),
             onPressed: () => _pickDate(context, ref, sel),
@@ -412,6 +423,65 @@ class HistoryScreen extends ConsumerWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 1.5) Model Performansı & XAI (Tez Analizi) Kartı
+            Material(
+              color: p.card,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(color: p.primary.withValues(alpha: 0.28)),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ModelAnalyticsScreen()),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(Icons.science_rounded, color: p.primary, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Model Performansı & XAI Analizi',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Statik ASHRAE 55 vs. Hibrit ML (MAE/RMSE) ve özellik önem ağırlıkları (N=$feedbackCount)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: p.textSecondary,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.arrow_forward_ios_rounded, size: 15, color: p.primary),
+                    ],
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 16),
