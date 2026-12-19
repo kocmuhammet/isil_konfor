@@ -21,6 +21,25 @@ import '../widgets/common_widgets.dart';
 import 'feedback_screen.dart';
 import 'notification_settings_screen.dart';
 
+/// Ana sayfadaki hızlı oy kutuları için kısa etiketler (dar kutuya sığsın).
+/// Kaydedilen oy ve bildirim mesajı yine tam etiketi (feedbackOptions) kullanır.
+String _quickVoteLabel(int vote) {
+  switch (vote) {
+    case -2:
+      return 'Çok\nÜşüdüm';
+    case -1:
+      return 'Serin';
+    case 0:
+      return 'Rahat';
+    case 1:
+      return 'Sıcak';
+    case 2:
+      return 'Terledim';
+    default:
+      return feedbackVoteLabel(vote);
+  }
+}
+
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -497,16 +516,25 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (int i = 0; i < advice.outfit.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  _HomeOutfitTile(item: advice.outfit[i], p: p),
+          // Tüm öneriler kaydırma gerektirmeden görünsün: satır başına 3
+          // eşit genişlikte kutu, fazlası alt satıra geçer.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 8.0;
+              const perRow = 3;
+              final tileW = (constraints.maxWidth - gap * (perRow - 1)) / perRow;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final item in advice.outfit)
+                    SizedBox(
+                      width: tileW,
+                      child: _HomeOutfitTile(item: item, p: p),
+                    ),
                 ],
-              ],
-            ),
+              );
+            },
           ),
           const SizedBox(height: 12),
           Text(
@@ -853,25 +881,38 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                               );
                             },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
+                      // Sabit yükseklik + sabit yazı boyutu: beş kutu da aynı
+                      // ölçüde, yazılar orantılı görünür (FittedBox kaldırıldı).
+                      child: SizedBox(
+                        height: 84,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
                           child: Column(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(feedbackOptions[i].$2, style: const TextStyle(fontSize: 22)),
+                              SizedBox(
+                                height: 30,
+                                child: Center(
+                                  child: Text(
+                                    feedbackOptions[i].$2,
+                                    style: const TextStyle(fontSize: 24),
+                                  ),
+                                ),
+                              ),
                               const SizedBox(height: 4),
-                              Text(
-                                feedbackOptions[i].$3,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w500,
-                                  color: p.textPrimary,
+                              Expanded(
+                                child: Center(
+                                  child: Text(
+                                    _quickVoteLabel(feedbackOptions[i].$1),
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -984,15 +1025,14 @@ class _HomeOutfitTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 92,
-      padding: const EdgeInsets.all(8),
+      height: 124,
+      padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
       decoration: BoxDecoration(
         color: p.background,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: p.border),
       ),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             width: 52,
@@ -1013,28 +1053,32 @@ class _HomeOutfitTile extends StatelessWidget {
                 : Text(item.emoji ?? '•', style: const TextStyle(fontSize: 26)),
           ),
           const SizedBox(height: 6),
-          if (item.category.isNotEmpty)
-            Text(
-              item.category,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w600,
-                color: p.primary,
-              ),
-            ),
-          const SizedBox(height: 2),
           Text(
-            item.label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
+            item.category.isNotEmpty ? item.category : ' ',
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10.5,
-              height: 1.15,
-              fontWeight: FontWeight.w500,
-              color: p.textPrimary,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: p.primary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          // Etiket alanı her kutuda aynı yükseklikte (2 satır) — kutular hizalı kalır.
+          Expanded(
+            child: Center(
+              child: Text(
+                item.label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                  color: p.textPrimary,
+                ),
+              ),
             ),
           ),
         ],
