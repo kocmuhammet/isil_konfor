@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release derlemesinde kaynak küçültme (shrinkResources), yalnızca Dart
+     kodundan adıyla çağrılan bildirim ikonunu ve açılış görsellerini siler.
+     Bu dosya onları korur; silinirse bildirimler release APK'da çalışmaz. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_isil,@drawable/android12splash,@drawable/splash,@drawable/background,@drawable/launch_background,@mipmap/launcher_icon" />

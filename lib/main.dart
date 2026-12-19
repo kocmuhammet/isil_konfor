@@ -18,9 +18,26 @@ Future<void> main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Açılışta bir servis hata verirse ya da takılırsa uygulama açılış ekranında
+  // sonsuza kadar beklemesin: her adım korumalı, runApp her durumda çağrılır.
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)
+        .timeout(const Duration(seconds: 10));
+  } catch (e, st) {
+    debugPrint('Firebase başlatılamadı: $e\n$st');
+  }
+
   final prefs = await SharedPreferences.getInstance();
-  await NotificationService.instance.init();
+
+  try {
+    await NotificationService.instance.init().timeout(const Duration(seconds: 5));
+  } catch (e, st) {
+    // Bildirimler çalışmasa da uygulama açılmalı.
+    debugPrint('Bildirim servisi başlatılamadı: $e\n$st');
+  }
+
+  // Emniyet: açılış ekranı en geç 6 sn sonra kaldırılır.
+  Future.delayed(const Duration(seconds: 6), FlutterNativeSplash.remove);
 
   runApp(
     ProviderScope(
