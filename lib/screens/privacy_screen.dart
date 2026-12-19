@@ -148,7 +148,17 @@ class PrivacyScreen extends ConsumerWidget {
     if (user == null) return;
 
     try {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).delete();
+      final userDoc = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      // Firestore'da belge silmek alt koleksiyonları silmez: önce geri bildirimleri sil.
+      final feedbackDocs = await userDoc.collection('feedback').get();
+      for (var i = 0; i < feedbackDocs.docs.length; i += 400) {
+        final batch = FirebaseFirestore.instance.batch();
+        for (final d in feedbackDocs.docs.skip(i).take(400)) {
+          batch.delete(d.reference);
+        }
+        await batch.commit();
+      }
+      await userDoc.delete();
       await ref.read(historyStoreProvider).clear();
       await ref.read(feedbackStoreProvider).clear();
       await ref.read(thermalMlProvider.notifier).resetModel();
