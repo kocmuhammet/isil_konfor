@@ -409,20 +409,66 @@ class _VoteButton extends StatelessWidget {
 
 /// Hızlı oy öncesi kullanıcıya iç/dış mekân sorar.
 /// true = iç mekân, false = dış mekân, null = vazgeçildi.
+/// İki seçenek eşit boyutta ve aynı görünümdedir; hiçbiri varsayılan olarak
+/// vurgulanmaz, böylece kullanıcı bilinçli seçim yapar.
 Future<bool?> askFeedbackPlace(BuildContext context) {
   return showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Şu an neredesin?'),
-      content: const Text(
-        'Yapay zekâ modeli dış hava koşullarına göre öğrenir. '
-        'İç mekân oyları modeli eğitmez, yalnızca ayrıca kaydedilir.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İç mekân')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Dış mekân')),
-      ],
-    ),
+    builder: (ctx) {
+      final p = ctx.palette;
+      Widget option(IconData icon, String label, bool indoor) => Expanded(
+            child: SizedBox(
+              height: 96,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(ctx, indoor),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  foregroundColor: p.textPrimary,
+                  side: BorderSide(color: p.border, width: 1.4),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 30, color: p.primary),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+      return AlertDialog(
+        title: const Text('Şu an neredesin?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Yapay zekâ modeli dış hava koşullarına göre öğrenir. '
+              'İç mekân oyları modeli eğitmez, yalnızca ayrıca kaydedilir.',
+              style: TextStyle(fontSize: 14, height: 1.4, color: p.textSecondary),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                option(Icons.home_rounded, 'İç mekân', true),
+                const SizedBox(width: 12),
+                option(Icons.park_rounded, 'Dış mekân', false),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+        ],
+      );
+    },
   );
 }

@@ -111,8 +111,10 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
   void _openFromPayload(String payload) {
     final nav = appNavigatorKey.currentState;
     if (nav == null) return;
-    if (payload == 'feedback') {
-      nav.push(MaterialPageRoute(builder: (_) => const FeedbackScreen()));
+    if (payload == 'feedback' || payload.startsWith('feedback:')) {
+      // 'feedback:<oy>' bildirimdeki hızlı oy düğmesinden gelir.
+      final vote = payload.contains(':') ? int.tryParse(payload.split(':').last) : null;
+      nav.push(MaterialPageRoute(builder: (_) => FeedbackScreen(initialVote: vote)));
     } else {
       nav.push(MaterialPageRoute(builder: (_) => const RecommendationsScreen()));
     }

@@ -69,7 +69,10 @@ class ThermalMlModel {
     final humNorm = ((humidity - 50.0) / 50.0).clamp(-1.0, 1.0);
     final windKmh = windSpeedMs * 3.6;
     final windNorm = (windKmh / 40.0).clamp(0.0, 1.5);
-    final hrNorm = ((heartRate - 72.0) / 40.0).clamp(-1.0, 1.5);
+    // Saat bağlı değilse nabız 0 gelir: bu durumda nötr (72 atım/dk) kabul edilir,
+    // aksi halde 0 değeri modele "çok düşük nabız" gibi yanlış bir sinyal verirdi.
+    final hrEff = heartRate > 0 ? heartRate : 72;
+    final hrNorm = ((hrEff - 72.0) / 40.0).clamp(-1.0, 1.5);
     final activityNorm = (dailySteps / 10000.0).clamp(0.0, 1.5);
     return [tempNorm, humNorm, windNorm, hrNorm, activityNorm];
   }

@@ -1,0 +1,28 @@
+rules_version = '2';
+// Isıl Konfor - Cloud Firestore güvenlik kuralları
+// Her kullanıcı yalnızca kendi profilini ve kendi geri bildirimlerini okuyup yazabilir.
+// Firebase Console > Firestore Database > Rules sekmesine yapıştırıp "Publish" edin.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /feedback/{docId} {
+        allow read, create, delete: if request.auth != null && request.auth.uid == uid;
+        allow update: if false; // geri bildirim kayıtları sonradan değiştirilemez
+      }
+    }
+
+    // Eski sürümden kalan koleksiyon: uygulama artık yazmıyor, istemciden erişim kapalı.
+    // (Dışa aktarma betiği Admin SDK ile çalıştığı için bu kurallardan etkilenmez.)
+    match /comfort_feedbacks/{docId} {
+      allow read, write: if false;
+    }
+
+    // Tanımlanmayan her yol kapalı
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

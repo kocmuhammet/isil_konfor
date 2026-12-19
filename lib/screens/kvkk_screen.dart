@@ -21,9 +21,9 @@ class KvkkScreen extends StatelessWidget {
           '• Fiziksel özellikler: doğum tarihi, cinsiyet, boy, kilo\n'
           '• Konum: hava durumu için yaklaşık GPS konumu\n'
           '• Fiziksel aktivite: telefonun adım sayar verisi\n'
-          '• Sağlık verileri: nabız, vücut sıcaklığı, kalp atış değişkenliği (Google Health Connect üzerinden '
-          'bağlı akıllı saatten okunan veya saat bağlı değilse simülasyonla türetilen veriler), konfor skoru '
-          've konfor geri bildirimleriniz\n'
+          '• Sağlık verileri: nabız, kalp atış hızı değişkenliği, uyku ve aktif enerji (Google Health Connect '
+          'üzerinden bağlı akıllı saatten okunan veriler), bu verilerden tahmini olarak hesaplanan vücut '
+          'sıcaklığı, konfor skoru ve konfor geri bildirimleriniz (iç/dış mekân bilgisi dahil)\n'
           '• Kullanım: uygulama ayarları ve tercihleriniz\n\n'
           'Sağlık verileri 6698 sayılı Kanun kapsamında özel nitelikli kişisel veridir.'
     ),

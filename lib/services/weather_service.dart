@@ -48,6 +48,66 @@ class WeatherService {
     }
   }
 
+  /// Geçmiş saatlerin gerçek hava koşullarını (Open-Meteo `past_days`) getirir.
+  /// Anahtar: yerel saat başı (yıl, ay, gün, saat). Hata olursa boş harita döner.
+  /// Geçmiş konfor skorları bugünün değil, o saatin havasıyla hesaplanmalıdır.
+  Future<Map<DateTime, WeatherModel>> fetchPastHourly({
+    required double latitude,
+    required double longitude,
+    int pastDays = 31,
+  }) async {
+    final result = <DateTime, WeatherModel>{};
+    try {
+      final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+        'latitude': latitude.toString(),
+        'longitude': longitude.toString(),
+        'hourly':
+            'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,pressure_msl,wind_speed_10m,uv_index',
+        'past_days': pastDays.toString(),
+        'forecast_days': '1',
+        'wind_speed_unit': 'ms',
+        'timezone': 'auto',
+      });
+      final response = await _client.get(uri).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return result;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final h = data['hourly'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+      List<dynamic> col(String k) => h[k] as List<dynamic>? ?? const [];
+      double v(List<dynamic> l, int i) => i < l.length ? (l[i] as num?)?.toDouble() ?? 0.0 : 0.0;
+
+      final times = col('time');
+      final temp = col('temperature_2m');
+      final hum = col('relative_humidity_2m');
+      final feels = col('apparent_temperature');
+      final day = col('is_day');
+      final code = col('weather_code');
+      final pres = col('pressure_msl');
+      final wind = col('wind_speed_10m');
+      final uv = col('uv_index');
+
+      for (var i = 0; i < times.length; i++) {
+        final dt = DateTime.tryParse(times[i].toString());
+        if (dt == null) continue;
+        final key = DateTime(dt.year, dt.month, dt.day, dt.hour);
+        result[key] = WeatherModel(
+          temperature: v(temp, i),
+          feelsLike: v(feels, i),
+          humidity: v(hum, i).round(),
+          windSpeed: v(wind, i),
+          pressure: v(pres, i),
+          uvIndex: v(uv, i),
+          weatherCode: v(code, i).round(),
+          isDay: v(day, i) >= 1,
+          aqi: null,
+          updatedAt: key,
+        );
+      }
+    } catch (_) {
+      // Ağ hatasında geçmiş skorlar hesaplanmaz; ölçümler yine kaydedilir.
+    }
+    return result;
+  }
+
   Future<int?> _fetchAqi(double lat, double lon) async {
     try {
       final uri = Uri.https('air-quality-api.open-meteo.com', '/v1/air-quality', {

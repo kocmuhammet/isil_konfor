@@ -97,7 +97,22 @@ class NotificationService {
     importance: Importance.high,
     priority: Priority.high,
     icon: _icon,
+    // Bildirimden hızlı oy: düğme formu seçili oyla açar; kullanıcı iç/dış mekânı
+    // seçip gönderir (oy gerekirse formda değiştirilebilir).
+    actions: <AndroidNotificationAction>[
+      AndroidNotificationAction('vote_-1', 'Üşüdüm', showsUserInterface: true, cancelNotification: true),
+      AndroidNotificationAction('vote_0', 'Normal', showsUserInterface: true, cancelNotification: true),
+      AndroidNotificationAction('vote_1', 'Sıcak', showsUserInterface: true, cancelNotification: true),
+    ],
   );
+
+  /// Bildirim yanıtını uygulama içi yönlendirme anahtarına çevirir.
+  /// Hızlı oy düğmeleri 'feedback:<oy>' döndürür.
+  static String? _routeFor(NotificationResponse r) {
+    final a = r.actionId;
+    if (a != null && a.startsWith('vote_')) return 'feedback:${a.substring(5)}';
+    return r.payload;
+  }
 
   Future<void> init() async {
     if (_ready) return;
@@ -141,9 +156,9 @@ class NotificationService {
         ),
       ),
       onDidReceiveNotificationResponse: (response) {
-        final payload = response.payload;
+        final payload = _routeFor(response);
         if (payload == null || payload.isEmpty) return;
-        unawaited(_recordTap(payload));
+        unawaited(_recordTap(payload.split(':').first));
         final cb = onTap;
         if (cb != null) {
           cb(payload);
@@ -245,9 +260,10 @@ class NotificationService {
     if (!_ready) await init();
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details != null && details.didNotificationLaunchApp) {
-      final payload = details.notificationResponse?.payload;
+      final r = details.notificationResponse;
+      final payload = r == null ? null : _routeFor(r);
       if (payload != null && payload.isNotEmpty) {
-        unawaited(_recordTap(payload));
+        unawaited(_recordTap(payload.split(':').first));
       }
       return payload;
     }

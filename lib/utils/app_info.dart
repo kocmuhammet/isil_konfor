@@ -12,5 +12,5 @@ class AppInfo {
   static const String contactEmail = 'kocm1921@gmail.com';
 
   /// Aydınlatma metni sürümü (rıza kaydıyla birlikte saklanır).
-  static const String kvkkVersion = '2026-10';
+  static const String kvkkVersion = '2026-12';
 }

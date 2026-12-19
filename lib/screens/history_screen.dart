@@ -384,7 +384,7 @@ class HistoryScreen extends ConsumerWidget {
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            avgScore == null ? '0' : '${avgScore.round()}',
+                            avgScore == null ? '—' : '${avgScore.round()}',
                             style: const TextStyle(
                               fontSize: 44,
                               height: 1.0,
@@ -539,9 +539,9 @@ class HistoryScreen extends ConsumerWidget {
                       child: _tableRow(
                         p,
                         r.label,
-                        r.score == null ? '0/100' : '${r.score!.round()}/100',
-                        r.score == null ? '--' : _label(r.score!),
-                        r.temp == null ? '0.0 °C' : '${r.temp!.toStringAsFixed(1)} °C',
+                        r.score == null ? 'Veri yok' : '${r.score!.round()}/100',
+                        r.score == null ? '—' : _label(r.score!),
+                        r.temp == null ? '—' : '${r.temp!.toStringAsFixed(1)} °C',
                         formatInt(r.steps),
                         statusColor: r.score == null ? null : _color(r.score!),
                       ),

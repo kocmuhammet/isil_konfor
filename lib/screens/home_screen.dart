@@ -708,7 +708,7 @@ class HomeScreen extends ConsumerWidget {
                   icon: Icons.favorite_rounded,
                   iconColor: const Color(0xFFEF4444),
                   label: 'Kalp Atış Hızı',
-                  value: '$heartRate',
+                  value: heartRate > 0 ? '$heartRate' : '—',
                   unit: 'bpm',
                   p: p,
                 ),

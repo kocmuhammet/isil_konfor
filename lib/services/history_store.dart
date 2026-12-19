@@ -6,7 +6,8 @@ import '../models/history_models.dart';
 import '../utils/tr_date.dart';
 
 /// Konfor ve sağlık geçmişini cihazda saklar (120 gün).
-/// Yalnızca akıllı saat bağlıyken alınan gerçek ölçümleri kaydeder;
+/// Gerçek ölçümleri (saat bağlıysa saat verileri, değilse telefon adım sayarı ve
+/// o anki hava ile hesaplanan konfor skoru) kaydeder;
 /// hiçbir koşulda sahte veya simülasyon veri üretmez.
 class HistoryStore {
   HistoryStore(this._prefs) {
@@ -67,6 +68,7 @@ class HistoryStore {
         stepsTotal <= 0 &&
         caloriesTotal <= 0 &&
         sleepHours <= 0 &&
+        score == null &&
         voteLabel == null) {
       return;
     }

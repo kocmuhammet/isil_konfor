@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/feedback_model.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/health_provider.dart';
 import '../providers/steps_provider.dart';
@@ -101,29 +102,38 @@ class ModelAnalyticsScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.science_rounded, color: Colors.white, size: 14),
-                            SizedBox(width: 5),
-                            Text(
-                              'Prequential Walk-Forward Analizi',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
                             ),
-                          ],
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.science_rounded, color: Colors.white, size: 14),
+                                SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    'Prequential Walk-Forward Analizi',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
@@ -158,7 +168,9 @@ class ModelAnalyticsScreen extends ConsumerWidget {
                   Text(
                     report.sampleCount == 0
                         ? 'Geri bildirim verdikçe Statik ASHRAE 55 ile Kişiselleştirilmiş Online Ridge SGD modeli burada karşılaştırılır.'
-                        : 'Klasik statik ASHRAE 55 denklemine kıyasla çevrimiçi öğrenen hibrit modelin ortalama mutlak hatası (MAE) ${report.staticMae.toStringAsFixed(2)} → ${report.hybridMae.toStringAsFixed(2)} PMV seviyesine indi.',
+                        : improved
+                            ? 'Klasik statik ASHRAE 55 denklemine kıyasla çevrimiçi öğrenen hibrit modelin ortalama mutlak hatası (MAE) ${report.staticMae.toStringAsFixed(2)} → ${report.hybridMae.toStringAsFixed(2)} PMV seviyesine indi.'
+                            : 'Hibrit model henüz statik ASHRAE 55 modelinin önüne geçmedi (MAE ${report.staticMae.toStringAsFixed(2)} → ${report.hybridMae.toStringAsFixed(2)} PMV). Geri bildirim arttıkça yeniden değerlendirilir.',
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.4,
@@ -169,15 +181,15 @@ class ModelAnalyticsScreen extends ConsumerWidget {
                   Row(
                     children: [
                       _heroMetric(
-                        'Kişisel İdeal Eşik',
+                        'Kişisel ideal',
                         '${(22.0 + personalOffset).toStringAsFixed(1)}°C',
                       ),
                       _heroMetric(
-                        '±0.5 PMV Tutarlılık',
+                        '±0,5 PMV isabet',
                         '%${report.hybridWithinHalfPmvPct.toStringAsFixed(0)}',
                       ),
                       _heroMetric(
-                        'Model Bias',
+                        'Model bias',
                         '${mlModel.bias >= 0 ? '+' : ''}${mlModel.bias.toStringAsFixed(2)}',
                       ),
                     ],
@@ -185,6 +197,9 @@ class ModelAnalyticsScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+
+            _pilotSummaryCard(p, feedbacks),
             const SizedBox(height: 16),
 
             // 2) Statik ASHRAE 55 vs. Hibrit ML Karşılaştırma Tablosu
@@ -489,6 +504,121 @@ class ModelAnalyticsScreen extends ConsumerWidget {
     );
   }
 
+  /// Pilot çalışma için kullanıcı bazında veri özeti: toplam/dış/iç oy sayısı,
+  /// kapsanan gün sayısı ve oy dağılımı.
+  Widget _pilotSummaryCard(AppPalette p, List<ComfortFeedback> items) {
+    const labels = {-2: 'Çok üşüdüm', -1: 'Serin', 0: 'Normal', 1: 'Sıcak', 2: 'Terledim'};
+    const colors = {
+      -2: Color(0xFF2563EB),
+      -1: Color(0xFF38BDF8),
+      0: Color(0xFF14B8A6),
+      1: Color(0xFFF59E0B),
+      2: Color(0xFFEF4444),
+    };
+    final total = items.length;
+    final indoor = items.where((f) => f.indoor).length;
+    final outdoor = total - indoor;
+    final days = items.map((f) => DateTime(f.time.year, f.time.month, f.time.day)).toSet();
+    final sorted = [...items]..sort((a, b) => a.time.compareTo(b.time));
+    String fmt(DateTime d) =>
+        '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+    final range = total == 0 ? '—' : '${fmt(sorted.first.time)} – ${fmt(sorted.last.time)}';
+    final counts = {for (final v in labels.keys) v: items.where((f) => f.vote == v).length};
+    final maxCount = counts.values.fold<int>(0, (m, c) => c > m ? c : m);
+
+    Widget stat(String label, String value) => Expanded(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              color: p.primarySoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: p.textPrimary)),
+                ),
+                const SizedBox(height: 2),
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: p.textSecondary)),
+              ],
+            ),
+          ),
+        );
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: p.primarySoft, borderRadius: BorderRadius.circular(12)),
+                child: Icon(Icons.fact_check_rounded, color: p.primary, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Pilot Veri Özeti',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5, color: p.textPrimary)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('Bu cihazdaki geri bildirimler: $range (${days.length} gün)',
+              style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              stat('Toplam oy', '$total'),
+              stat('Dış mekân', '$outdoor'),
+              stat('İç mekân', '$indoor'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          for (final v in labels.keys)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 92,
+                    child: Text(labels[v]!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: p.textPrimary)),
+                  ),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: maxCount == 0 ? 0 : counts[v]! / maxCount,
+                        minHeight: 10,
+                        backgroundColor: p.border,
+                        valueColor: AlwaysStoppedAnimation<Color>(colors[v]!),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 28,
+                    child: Text('${counts[v]}',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _heroMetric(String label, String value) {
     return Expanded(
       child: Container(
@@ -500,11 +630,17 @@ class ModelAnalyticsScreen extends ConsumerWidget {
         ),
         child: Column(
           children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.85)),
+            SizedBox(
+              height: 28,
+              child: Center(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, height: 1.2, color: Colors.white.withValues(alpha: 0.85)),
+                ),
+              ),
             ),
             const SizedBox(height: 2),
             FittedBox(
