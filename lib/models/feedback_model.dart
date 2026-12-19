@@ -17,6 +17,10 @@ class ComfortFeedback {
   final int steps;
   final int predictedScore;
   final bool bioSimulated;
+  /// Oy verildiği anda kullanıcı iç mekânda mıydı? (false = dış mekân)
+  /// Kişisel eşik ve ML yalnızca dış mekân oylarıyla öğrenir; iç mekân oyları
+  /// ayrıca raporlanır (dış hava verisi iç mekân duyumunu temsil etmez).
+  final bool indoor;
 
   const ComfortFeedback({
     required this.time,
@@ -35,6 +39,7 @@ class ComfortFeedback {
     required this.steps,
     required this.predictedScore,
     required this.bioSimulated,
+    this.indoor = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -54,6 +59,7 @@ class ComfortFeedback {
         'steps': steps,
         'predictedScore': predictedScore,
         'bioSimulated': bioSimulated,
+        'indoor': indoor,
       };
 
   factory ComfortFeedback.fromMap(Map<String, dynamic> m) {
@@ -76,6 +82,7 @@ class ComfortFeedback {
       steps: i('steps'),
       predictedScore: i('predictedScore'),
       bioSimulated: m['bioSimulated'] as bool? ?? true,
+      indoor: m['indoor'] as bool? ?? false,
     );
   }
 }

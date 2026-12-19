@@ -68,6 +68,7 @@ class HealthConnectWatchSource {
 
   static const List<HealthDataType> _allTypes = [
     HealthDataType.HEART_RATE,
+    HealthDataType.RESTING_HEART_RATE,
     HealthDataType.HEART_RATE_VARIABILITY_RMSSD,
     HealthDataType.STEPS,
     HealthDataType.ACTIVE_ENERGY_BURNED,
@@ -82,15 +83,10 @@ class HealthConnectWatchSource {
     _configured = true;
   }
 
-  /// İzin penceresini açar ve en az çekirdek izinler verildiyse true döner.
+  /// İzin penceresini açar ve en az bir çekirdek izin verildiyse true döner.
   Future<bool> requestPermissions() async {
     try {
       await _ensureConfigured();
-      final alreadyFull = await _health.hasPermissions(_allTypes) ?? false;
-      if (alreadyFull) {
-        _wasConnected = true;
-        return true;
-      }
 
       bool granted = false;
       try {
@@ -100,33 +96,56 @@ class HealthConnectWatchSource {
       }
 
       if (!granted) {
-        granted = await _health.requestAuthorization(_coreTypes);
+        try {
+          granted = await _health.requestAuthorization(_coreTypes);
+        } catch (_) {
+          granted = false;
+        }
       }
 
+      if (granted) {
+        _wasConnected = true;
+        return true;
+      }
       return await isConnected();
     } catch (_) {
       return false;
     }
   }
 
-  /// Health Connect üzerinde okuma izni verilmiş mi?
+  /// Health Connect üzerinde herhangi bir çekirdek okuma izni verilmiş mi?
   Future<bool> isConnected() async {
     try {
       await _ensureConfigured();
-      final hasCore = await _health.hasPermissions(_coreTypes);
-      if (hasCore == true) {
+
+      for (final type in const [
+        HealthDataType.HEART_RATE,
+        HealthDataType.RESTING_HEART_RATE,
+        HealthDataType.STEPS,
+        HealthDataType.SLEEP_SESSION,
+      ]) {
+        try {
+          final ok = await _health.hasPermissions([type]);
+          if (ok == true) {
+            _wasConnected = true;
+            return true;
+          }
+        } catch (_) {}
+      }
+
+      // Bazı Android 14/15 (HyperOS) sürümlerinde hasPermissions null/false dönebilir;
+      // son 24 saatte veri okunabiliyorsa izin verilmiş demektir.
+      final now = DateTime.now();
+      final probe = await _safeFetch(
+        types: [HealthDataType.HEART_RATE, HealthDataType.STEPS],
+        startTime: now.subtract(const Duration(hours: 24)),
+        endTime: now.add(const Duration(minutes: 5)),
+      );
+      if (probe.isNotEmpty) {
         _wasConnected = true;
         return true;
       }
-      final hasHr = await _health.hasPermissions([HealthDataType.HEART_RATE]);
-      if (hasHr == true) {
-        _wasConnected = true;
-        return true;
-      }
-      if (hasCore == false && hasHr == false) {
-        _wasConnected = false;
-        return false;
-      }
+
       return _wasConnected;
     } catch (_) {
       return _wasConnected;
@@ -267,10 +286,10 @@ class HealthConnectWatchSource {
     required bool isDay,
     required List<double> buckets,
   }) {
-    final start = point.dateFrom.isBefore(rangeStart) ? rangeStart : point.dateFrom;
-    final end = point.dateTo.isAfter(start)
-        ? point.dateTo
-        : start.add(const Duration(minutes: 1));
+    final pFrom = point.dateFrom.toLocal();
+    final pTo = point.dateTo.toLocal();
+    final start = pFrom.isBefore(rangeStart) ? rangeStart : pFrom;
+    final end = pTo.isAfter(start) ? pTo : start.add(const Duration(minutes: 1));
     final totalMs = end.difference(start).inMilliseconds;
     if (totalMs <= 0) return;
 
@@ -311,7 +330,7 @@ class HealthConnectWatchSource {
       );
       if (sum > 0) return sum.round();
 
-      return await _health.getTotalStepsInInterval(startTime, endTime);
+      return await _health.getTotalStepsInInterval(startTime, endTime) ?? 0;
     } catch (_) {
       return 0;
     }
@@ -338,7 +357,7 @@ class HealthConnectWatchSource {
     final daySessions = points
         .where((p) =>
             p.type == HealthDataType.SLEEP_SESSION &&
-            dateOnly(p.dateTo) == wakeDay &&
+            dateOnly(p.dateTo.toLocal()) == wakeDay &&
             p.dateTo.isAfter(p.dateFrom))
         .toList();
 
@@ -348,7 +367,7 @@ class HealthConnectWatchSource {
     final selected = watchSessions.isNotEmpty ? watchSessions : daySessions;
 
     final mergedSleep = _mergeIntervals(
-      selected.map((p) => (p.dateFrom, p.dateTo)).toList(),
+      selected.map((p) => (p.dateFrom.toLocal(), p.dateTo.toLocal())).toList(),
     );
 
     var totalMinutes = mergedSleep.fold<int>(
@@ -360,7 +379,7 @@ class HealthConnectWatchSource {
         .where((p) =>
             p.type == HealthDataType.SLEEP_AWAKE &&
             p.dateTo.isAfter(p.dateFrom))
-        .map((p) => (p.dateFrom, p.dateTo))
+        .map((p) => (p.dateFrom.toLocal(), p.dateTo.toLocal()))
         .toList();
 
     if (awakeIntervals.isNotEmpty) {
@@ -400,24 +419,65 @@ class HealthConnectWatchSource {
     return merged;
   }
 
+  static (int, DateTime?) _extractLatestHeartRate(List<HealthDataPoint> points) {
+    int latestHr = 0;
+    DateTime? latestHrTime;
+
+    for (final p in points) {
+      if ((p.type == HealthDataType.HEART_RATE ||
+              p.type == HealthDataType.RESTING_HEART_RATE) &&
+          p.value is NumericHealthValue) {
+        final v = (p.value as NumericHealthValue).numericValue.round();
+        final t = p.dateTo.toLocal();
+        if (v > 0 && (latestHrTime == null || !t.isBefore(latestHrTime))) {
+          latestHrTime = t;
+          latestHr = v;
+        }
+      }
+    }
+    return (latestHr, latestHrTime);
+  }
+
   /// Bugünün canlı ve özet saat verilerini çeker. Saat bağlı değilse tüm veriler 0 döner.
   Future<Biometrics> fetchTodayBiometrics() async {
     final connected = await isConnected();
-    if (!connected) return Biometrics.disconnected();
+    if (!connected) {
+      return Biometrics.disconnected(
+        note: 'Health Connect okuma izni verilmedi.',
+      );
+    }
 
     try {
       final now = DateTime.now();
       final queryEnd = now.add(const Duration(minutes: 5));
       final startOfDay = dateOnly(now);
-      final hrvWindowStart = now.subtract(const Duration(hours: 24));
+      final rolling24hStart = now.subtract(const Duration(hours: 24));
       final sleepWindowStart = startOfDay.subtract(const Duration(hours: 12));
 
-      // Kalp atış hızını diğer metriklerden bağımsız çekerek günlük tazelemeyi garanti altına al.
-      final hrPoints = await _safeFetch(
-        types: [HealthDataType.HEART_RATE],
+      // Önce bugün 00:00 sonrası nabız kayıtlarını çek
+      var hrPoints = await _safeFetch(
+        types: [
+          HealthDataType.HEART_RATE,
+          HealthDataType.RESTING_HEART_RATE,
+        ],
         startTime: startOfDay,
         endTime: queryEnd,
       );
+
+      var (latestHr, latestHrTime) = _extractLatestHeartRate(hrPoints);
+
+      // Bugün henüz senkronize olmadıysa son 24 saatteki en güncel saat nabzını al
+      if (latestHr == 0) {
+        hrPoints = await _safeFetch(
+          types: [
+            HealthDataType.HEART_RATE,
+            HealthDataType.RESTING_HEART_RATE,
+          ],
+          startTime: rolling24hStart,
+          endTime: queryEnd,
+        );
+        (latestHr, latestHrTime) = _extractLatestHeartRate(hrPoints);
+      }
 
       final dayPoints = await _safeFetch(
         types: [
@@ -431,7 +491,7 @@ class HealthConnectWatchSource {
 
       final hrvPoints = await _safeFetch(
         types: [HealthDataType.HEART_RATE_VARIABILITY_RMSSD],
-        startTime: hrvWindowStart,
+        startTime: rolling24hStart,
         endTime: queryEnd,
       );
 
@@ -441,21 +501,9 @@ class HealthConnectWatchSource {
         endTime: queryEnd,
       );
 
-      int latestHr = 0;
-      DateTime? latestHrTime;
       int latestHrv = 0;
       DateTime? latestHrvTime;
       int explicitExerciseMins = 0;
-
-      for (final p in hrPoints) {
-        if (p.type == HealthDataType.HEART_RATE && p.value is NumericHealthValue) {
-          final v = (p.value as NumericHealthValue).numericValue.round();
-          if (v > 0 && (latestHrTime == null || !p.dateTo.isBefore(latestHrTime))) {
-            latestHrTime = p.dateTo;
-            latestHr = v;
-          }
-        }
-      }
 
       for (final p in dayPoints) {
         if (p.type == HealthDataType.WORKOUT) {
@@ -474,8 +522,9 @@ class HealthConnectWatchSource {
         final v = (p.value as NumericHealthValue).numericValue.round();
         totalSteps += v;
         if (v >= 25) {
-          final startMin = p.dateFrom.difference(startOfDay).inMinutes;
-          final endMin = math.max(startMin + 1, p.dateTo.difference(startOfDay).inMinutes);
+          final startMin = p.dateFrom.toLocal().difference(startOfDay).inMinutes;
+          final endMin =
+              math.max(startMin + 1, p.dateTo.toLocal().difference(startOfDay).inMinutes);
           for (var m = startMin; m < endMin && m < 1440; m++) {
             if (m >= 0) activeStepMinutes.add(m);
           }
@@ -484,7 +533,7 @@ class HealthConnectWatchSource {
 
       if (totalSteps == 0) {
         try {
-          totalSteps = await _health.getTotalStepsInInterval(startOfDay, now);
+          totalSteps = await _health.getTotalStepsInInterval(startOfDay, now) ?? 0;
         } catch (_) {}
       }
 
@@ -497,8 +546,9 @@ class HealthConnectWatchSource {
         if (p.type == HealthDataType.HEART_RATE_VARIABILITY_RMSSD &&
             p.value is NumericHealthValue) {
           final v = (p.value as NumericHealthValue).numericValue.round();
-          if (v > 0 && (latestHrvTime == null || !p.dateTo.isBefore(latestHrvTime))) {
-            latestHrvTime = p.dateTo;
+          final t = p.dateTo.toLocal();
+          if (v > 0 && (latestHrvTime == null || !t.isBefore(latestHrvTime))) {
+            latestHrvTime = t;
             latestHrv = v;
           }
         }
@@ -518,6 +568,10 @@ class HealthConnectWatchSource {
         steps: totalSteps,
       );
 
+      final diag = latestHr == 0
+          ? 'Health Connect bağlı; saat uygulamasından (Mi Fitness) nabız senkronizasyonu bekleniyor.'
+          : '';
+
       return Biometrics(
         connected: true,
         heartRate: latestHr,
@@ -529,9 +583,12 @@ class HealthConnectWatchSource {
         sleepHours: sleepHours,
         updatedAt: latestHrTime ?? now,
         sourceLabel: 'Akıllı Saat (Health Connect)',
+        diagnosticNote: diag,
       );
     } catch (_) {
-      return Biometrics.disconnected();
+      return Biometrics.disconnected(
+        note: 'Health Connect verisi okunurken hata oluştu.',
+      );
     }
   }
 
@@ -566,7 +623,10 @@ class HealthConnectWatchSource {
     final sleepBuckets = List<double>.filled(isDay ? 1 : count, 0);
 
     final hrPoints = await _safeFetch(
-      types: [HealthDataType.HEART_RATE],
+      types: [
+        HealthDataType.HEART_RATE,
+        HealthDataType.RESTING_HEART_RATE,
+      ],
       startTime: rangeStart,
       endTime: queryEnd,
     );
@@ -588,7 +648,8 @@ class HealthConnectWatchSource {
       endTime: queryEnd,
     );
 
-    int bucketIndex(DateTime dt) {
+    int bucketIndex(DateTime rawDt) {
+      final dt = rawDt.toLocal();
       if (isDay) {
         if (dateOnly(dt) != rangeStart) return -1;
         return dt.hour.clamp(0, 23);
@@ -601,9 +662,13 @@ class HealthConnectWatchSource {
     final explicitActBuckets = List<double>.filled(count, 0);
 
     for (final p in hrPoints) {
-      final idx = bucketIndex(p.dateFrom);
+      var idx = bucketIndex(p.dateFrom);
+      if (idx < 0) idx = bucketIndex(p.dateTo);
       if (idx < 0) continue;
-      if (p.type == HealthDataType.HEART_RATE && p.value is NumericHealthValue) {
+
+      if ((p.type == HealthDataType.HEART_RATE ||
+              p.type == HealthDataType.RESTING_HEART_RATE) &&
+          p.value is NumericHealthValue) {
         final v = (p.value as NumericHealthValue).numericValue.toDouble();
         if (v > 0) {
           hrSum[idx] += v;
@@ -613,7 +678,8 @@ class HealthConnectWatchSource {
     }
 
     for (final p in points) {
-      final idx = bucketIndex(p.dateFrom);
+      var idx = bucketIndex(p.dateFrom);
+      if (idx < 0) idx = bucketIndex(p.dateTo);
       if (idx < 0) continue;
 
       if (p.type == HealthDataType.HEART_RATE_VARIABILITY_RMSSD &&
@@ -642,8 +708,9 @@ class HealthConnectWatchSource {
       );
       final idx = bucketIndex(p.dateFrom);
       if (idx >= 0 && v >= 25) {
-        final startMin = p.dateFrom.millisecondsSinceEpoch ~/ 60000;
-        final endMin = math.max(startMin + 1, p.dateTo.millisecondsSinceEpoch ~/ 60000);
+        final startMin = p.dateFrom.toLocal().millisecondsSinceEpoch ~/ 60000;
+        final endMin =
+            math.max(startMin + 1, p.dateTo.toLocal().millisecondsSinceEpoch ~/ 60000);
         for (var m = startMin; m < endMin && m - startMin < 60; m++) {
           stepMinuteSets[idx].add(m);
         }
@@ -657,7 +724,7 @@ class HealthConnectWatchSource {
     int totalSteps = stepBuckets.fold<double>(0, (a, b) => a + b).round();
     if (totalSteps == 0) {
       try {
-        totalSteps = await _health.getTotalStepsInInterval(rangeStart, effectiveEnd);
+        totalSteps = await _health.getTotalStepsInInterval(rangeStart, effectiveEnd) ?? 0;
       } catch (_) {}
     }
 

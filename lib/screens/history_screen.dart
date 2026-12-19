@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/history_models.dart';
 import '../providers/feedback_provider.dart';
+import '../providers/health_provider.dart';
 import '../providers/history_provider.dart' hide Period, PeriodSel;
 import '../utils/app_theme.dart';
 import '../utils/responsive.dart';
@@ -86,12 +87,16 @@ class HistoryScreen extends ConsumerWidget {
       firstDate: addDays(today, -365),
       lastDate: today,
     );
-    if (picked != null) ref.read(historyPeriodProvider.notifier).setAnchor(picked);
+    if (picked != null) {
+      ref.read(historyPeriodProvider.notifier).setAnchor(picked);
+      await ref.read(historyRecorderProvider).syncFromHealthConnect(specificDay: picked);
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
+    ref.watch(historyRecorderProvider);
     ref.watch(historyVersionProvider);
     final sel = ref.watch(historyPeriodProvider);
     final store = ref.watch(historyStoreProvider);
@@ -282,6 +287,16 @@ class HistoryScreen extends ConsumerWidget {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'Saat geçmişini senkronize et',
+            icon: Icon(Icons.sync_rounded, color: p.textPrimary),
+            onPressed: () async {
+              await ref.read(biometricsProvider.notifier).refreshNow();
+              await ref.read(historyRecorderProvider).syncFromHealthConnect(
+                    specificDay: sel.anchor,
+                  );
+            },
+          ),
+          IconButton(
             tooltip: 'Model Performansı & XAI',
             icon: Icon(Icons.science_outlined, color: p.primary),
             onPressed: () => Navigator.push(
@@ -405,7 +420,6 @@ class HistoryScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  // Net okunabilirlik için iç grafik kutusu
                   Container(
                     padding: const EdgeInsets.fromLTRB(10, 14, 14, 8),
                     decoration: BoxDecoration(

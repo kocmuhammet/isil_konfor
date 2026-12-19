@@ -18,7 +18,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    
+
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
@@ -36,6 +36,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    applicationVariants.all {
+        val variant = this
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "IsilKonfor-v${variant.versionName}.apk"
+        }
+    }
 }
 
 flutter {
@@ -44,4 +52,16 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val appVersion = android.defaultConfig.versionName ?: "1.0.0"
+        val flutterApkDir = file("${rootProject.projectDir}/../build/app/outputs/flutter-apk")
+        val src = File(flutterApkDir, "app-release.apk")
+        val dest = File(flutterApkDir, "IsilKonfor-v$appVersion.apk")
+        if (src.exists()) {
+            src.copyTo(dest, overwrite = true)
+        }
+    }
 }

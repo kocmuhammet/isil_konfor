@@ -47,21 +47,114 @@ final historyStoreProvider = Provider<HistoryStore>(
 /// Yeni gerçek örnek eklenince artar; ekranlar bunu izleyip yenilenir.
 final historyVersionProvider = StateProvider<int>((ref) => 0);
 
-/// Her ~30 sn'de bir akıllı saat bağlıysa gerçek nabız, adım, kalori,
-/// uyku ve konfor skorunu geçmişe kaydeder.
+/// Akıllı saat bağlıyken canlı ölçümleri kaydeder ve Health Connect'teki
+/// geçmiş saatlik/günlük verileri yerel geçmişe senkronize eder.
 class HistoryRecorder {
   HistoryRecorder(this._ref) {
-    _first = Timer(const Duration(seconds: 6), _sample);
+    _first = Timer(const Duration(seconds: 3), () async {
+      await syncFromHealthConnect();
+      _sample();
+    });
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => _sample());
   }
 
   final Ref _ref;
   Timer? _first;
   late final Timer _timer;
+  bool _isSyncingHistory = false;
+
+  /// Health Connect üzerindeki son 30 günün günlük ve bugünün saatlik nabız/uyku/adım
+  /// geçmişini HistoryStore veritabanına aktarır.
+  Future<void> syncFromHealthConnect({DateTime? specificDay}) async {
+    if (_isSyncingHistory) return;
+    final bio = _ref.read(biometricsProvider);
+    if (!bio.connected) return;
+
+    _isSyncingHistory = true;
+    try {
+      final source = _ref.read(watchSourceProvider);
+      final store = _ref.read(historyStoreProvider);
+      final weather = _ref.read(weatherProvider).valueOrNull;
+      final personalOffset = _ref.read(personalOffsetProvider);
+      final targetDay = dateOnly(specificDay ?? DateTime.now());
+
+      // 1) Seçili günün (varsayılan bugün) 24 saatlik verisini aktar
+      final dayHist = await source.fetchPeriodHistory(
+        rangeStart: targetDay,
+        count: 24,
+        isDay: true,
+      );
+
+      final dayScores = List<double>.filled(24, 0);
+      if (weather != null) {
+        for (var h = 0; h < 24; h++) {
+          final hr = dayHist.hrBuckets[h].round();
+          if (hr > 0) {
+            dayScores[h] = ComfortService.evaluate(
+              weather,
+              heartRate: hr,
+              personalOffset: personalOffset,
+            ).score.toDouble();
+          }
+        }
+      }
+
+      await store.mergeHealthConnectDay(
+        dayDate: targetDay,
+        hrBuckets: dayHist.hrBuckets,
+        hrvBuckets: dayHist.hrvBuckets,
+        tempBuckets: dayHist.tempBuckets,
+        stepBuckets: dayHist.stepBuckets,
+        scoreBuckets: dayScores,
+        totalSteps: dayHist.totalSteps,
+        totalCalories: dayHist.totalCalories,
+        totalActiveMinutes: dayHist.totalActiveMinutes,
+        sleepHours: dayHist.avgSleepHours,
+      );
+
+      // 2) Son 30 günün özet verilerini aktar
+      final today = dateOnly(DateTime.now());
+      final start30 = addDays(today, -29);
+      final monthHist = await source.fetchPeriodHistory(
+        rangeStart: start30,
+        count: 30,
+        isDay: false,
+      );
+
+      final monthScores = List<double>.filled(30, 0);
+      if (weather != null) {
+        for (var i = 0; i < 30; i++) {
+          final hr = monthHist.hrBuckets[i].round();
+          if (hr > 0) {
+            monthScores[i] = ComfortService.evaluate(
+              weather,
+              heartRate: hr,
+              personalOffset: personalOffset,
+              sleepHours: monthHist.sleepBuckets[i],
+            ).score.toDouble();
+          }
+        }
+      }
+
+      await store.mergeHealthConnectDays(
+        rangeStart: start30,
+        hrBuckets: monthHist.hrBuckets,
+        hrvBuckets: monthHist.hrvBuckets,
+        tempBuckets: monthHist.tempBuckets,
+        stepBuckets: monthHist.stepBuckets,
+        calorieBuckets: monthHist.calorieBuckets,
+        activeMinuteBuckets: monthHist.activeMinuteBuckets,
+        sleepBuckets: monthHist.sleepBuckets,
+        scoreBuckets: monthScores,
+      );
+
+      _ref.read(historyVersionProvider.notifier).state++;
+    } finally {
+      _isSyncingHistory = false;
+    }
+  }
 
   void _sample() {
-    if (!_ref.read(consentProvider)) return;
-
     final bio = _ref.read(biometricsProvider);
     if (!bio.connected) return;
 
@@ -80,6 +173,8 @@ class HistoryRecorder {
         heartRate: bio.heartRate,
         personalOffset: _ref.read(personalOffsetProvider),
         mlAdjustment: mlAdj,
+        hrv: bio.hrv,
+        sleepHours: bio.sleepHours,
       ).score.toDouble();
     }
 
@@ -105,6 +200,14 @@ class HistoryRecorder {
 
 final historyRecorderProvider = Provider<HistoryRecorder>((ref) {
   final recorder = HistoryRecorder(ref);
+  ref.listen<bool>(
+    biometricsProvider.select((b) => b.connected),
+    (prev, next) {
+      if (next && prev != true) {
+        recorder.syncFromHealthConnect();
+      }
+    },
+  );
   ref.onDispose(recorder.dispose);
   return recorder;
 });

@@ -6,7 +6,7 @@ import '../models/feedback_model.dart';
 String feedbackToCsv(List<ComfortFeedback> items) {
   const header = [
     'time', 'vote', 'activity', 'temp', 'feelsLike', 'effTemp', 'humidity', 'windKmh',
-    'uv', 'heartRate', 'bodyTemp', 'hrv', 'steps', 'predictedScore', 'bioSimulated',
+    'uv', 'heartRate', 'bodyTemp', 'hrv', 'steps', 'predictedScore', 'bioSimulated', 'indoor',
   ];
 
   String esc(Object? v) {
@@ -35,6 +35,7 @@ String feedbackToCsv(List<ComfortFeedback> items) {
       f.steps,
       f.predictedScore,
       f.bioSimulated,
+      f.indoor,
     ].map(esc).join(','));
   }
   return b.toString();

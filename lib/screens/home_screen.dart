@@ -834,10 +834,13 @@ class HomeScreen extends ConsumerWidget {
                           ? null
                           : () async {
                               final opt = feedbackOptions[i];
+                              final indoor = await askFeedbackPlace(context);
+                              if (indoor == null) return; // kullanıcı vazgeçti
                               final ok = await submitFeedback(
                                 ref,
                                 vote: opt.$1,
                                 activity: 'Belirtilmedi',
+                                indoor: indoor,
                               );
                               if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(

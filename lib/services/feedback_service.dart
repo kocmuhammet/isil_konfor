@@ -43,6 +43,7 @@ Future<bool> submitFeedback(
   WidgetRef ref, {
   required int vote,
   required String activity,
+  required bool indoor,
   String? note,
 }) async {
   final weather = ref.read(weatherProvider).valueOrNull;
@@ -63,7 +64,10 @@ Future<bool> submitFeedback(
     hrv: evalHrv,
     sleepHours: evalSleep,
   );
-  await ref.read(thermalMlProvider.notifier).trainSample(
+  // ML yalnızca dış mekân oylarıyla eğitilir: model dış hava verisini girdi olarak
+  // kullandığından iç mekân oyları kişisel eşiği ve ağırlıkları yanlış yöne iter.
+  if (!indoor) {
+    await ref.read(thermalMlProvider.notifier).trainSample(
         temperatureC: weather.temperature,
         humidity: weather.humidity,
         windSpeedMs: weather.windSpeed,
@@ -72,6 +76,7 @@ Future<bool> submitFeedback(
         userVote: vote,
         basePmv: baseEval.pmv,
       );
+  }
 
   // Güncel (kişisel eşik + termoregülasyon + ML) öngörüsünü kaydet.
   final mlAdj = mlModel.predictAdjustment(
@@ -107,6 +112,7 @@ Future<bool> submitFeedback(
     steps: steps,
     predictedScore: advice.score,
     bioSimulated: bio.simulated,
+    indoor: indoor,
   );
 
   await ref.read(feedbackStoreProvider).add(fb);

@@ -23,6 +23,7 @@ class FeedbackScreen extends ConsumerStatefulWidget {
 class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
   int? _vote;
   String _activity = feedbackActivities.first;
+  bool? _indoor; // null = henüz seçilmedi
   final TextEditingController _note = TextEditingController();
   bool _sending = false;
 
@@ -42,7 +43,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
     final vote = _vote;
     if (vote == null) return;
     setState(() => _sending = true);
-    final ok = await submitFeedback(ref, vote: vote, activity: _activity, note: _note.text);
+    final ok = await submitFeedback(ref, vote: vote, activity: _activity, indoor: _indoor ?? false, note: _note.text);
     if (!mounted) return;
     setState(() => _sending = false);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -65,7 +66,9 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
     final count = ref.watch(feedbackCountProvider);
     final offset = ref.watch(personalOffsetProvider);
     final mlModel = ref.watch(thermalMlProvider);
-    final needed = FeedbackStore.minForPersonalization - count;
+    // Kişiselleştirme yalnızca dış mekân oylarına dayanır.
+    final outdoorCount = ref.watch(feedbackStoreProvider).outdoorCount;
+    final needed = FeedbackStore.minForPersonalization - outdoorCount;
 
     Widget kv(String k, String v) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
@@ -192,6 +195,61 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.place_rounded, color: p.primary, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Şu an neredesin?',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15.5,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        avatar: const Icon(Icons.park_rounded, size: 18),
+                        label: const Text('Dış mekân'),
+                        selected: _indoor == false,
+                        onSelected: (_) => setState(() => _indoor = false),
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(Icons.home_rounded, size: 18),
+                        label: const Text('İç mekân'),
+                        selected: _indoor == true,
+                        onSelected: (_) => setState(() => _indoor = true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Kişisel eşik ve yapay zekâ modeli yalnızca dış mekân oylarıyla öğrenir.',
+                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 18),
             Text(
               'Şu an nasıl hissediyorsun?',
@@ -228,7 +286,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                 minimumSize: const Size(double.infinity, 50),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
-              onPressed: (_vote == null || _sending || weather == null) ? null : _send,
+              onPressed: (_vote == null || _indoor == null || _sending || weather == null) ? null : _send,
               child: _sending
                   ? const SizedBox(
                       width: 20,
@@ -279,7 +337,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                   Text(
                     needed > 0
                         ? 'Şimdiye kadar $count geri bildirim verdin. Kişisel eşik hesabı için $needed '
-                            'geri bildirim daha gerekli. Çevrimiçi Ridge SGD modeli (${mlModel.sampleCount} örnek) '
+                            'dış mekân oyu daha gerekli. Çevrimiçi Ridge SGD modeli (${mlModel.sampleCount} örnek) '
                             'ilk oydan itibaren öğrenmeye devam ediyor.'
                         : 'Şimdiye kadar $count geri bildirim verdin. Öğrenilen ideal sıcaklığın '
                             '≈ ${(22 + offset).toStringAsFixed(1)}°C '
@@ -347,4 +405,24 @@ class _VoteButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Hızlı oy öncesi kullanıcıya iç/dış mekân sorar.
+/// true = iç mekân, false = dış mekân, null = vazgeçildi.
+Future<bool?> askFeedbackPlace(BuildContext context) {
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Şu an neredesin?'),
+      content: const Text(
+        'Yapay zekâ modeli dış hava koşullarına göre öğrenir. '
+        'İç mekân oyları modeli eğitmez, yalnızca ayrıca kaydedilir.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İç mekân')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Dış mekân')),
+      ],
+    ),
+  );
 }

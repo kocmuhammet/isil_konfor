@@ -42,7 +42,12 @@ class FeedbackStore {
 
   int get count => _items.length;
   List<ComfortFeedback> get items => List.unmodifiable(_items);
-  bool get personalized => _items.length >= minForPersonalization;
+  List<ComfortFeedback> get outdoorItems => _items.where((f) => !f.indoor).toList();
+  int get outdoorCount => outdoorItems.length;
+  int get indoorCount => _items.length - outdoorCount;
+
+  /// Kişiselleştirme yalnızca dış mekân oylarına dayanır.
+  bool get personalized => outdoorCount >= minForPersonalization;
 
   Future<void> add(ComfortFeedback f) async {
     _items.add(f);
@@ -57,7 +62,8 @@ class FeedbackStore {
 
   double personalOffset() {
     if (!personalized) return 0;
-    final recent = _items.length > 40 ? _items.sublist(_items.length - 40) : _items;
+    final out = outdoorItems;
+    final recent = out.length > 40 ? out.sublist(out.length - 40) : out;
     final mean = recent
             .map((f) => f.effTemp - degreesPerVote * f.vote)
             .reduce((a, b) => a + b) /

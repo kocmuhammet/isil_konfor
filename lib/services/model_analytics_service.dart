@@ -69,7 +69,11 @@ class ModelBenchmarkReport {
     required this.bias,
     required this.features,
     required this.curve,
+    this.indoorCount = 0,
   });
+
+  /// Değerlendirmeye alınmayan iç mekân oyu sayısı.
+  final int indoorCount;
 
   bool get hasEnoughData => sampleCount >= 2;
 }
@@ -93,7 +97,9 @@ class ModelAnalyticsService {
     required double currentPersonalOffset,
     List<double>? liveNormalizedFeatures,
   }) {
-    final sorted = [...feedbacks]..sort((a, b) => a.time.compareTo(b.time));
+    final indoorCount = feedbacks.where((f) => f.indoor).length;
+    final sorted = feedbacks.where((f) => !f.indoor).toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
     final n = sorted.length;
 
     // Prequential simülasyon için sıfırdan başlayan çevrimiçi model ve geçmiş penceresi
@@ -228,6 +234,7 @@ class ModelAnalyticsService {
       bias: currentModel.bias,
       features: features,
       curve: curve,
+      indoorCount: indoorCount,
     );
   }
 
@@ -250,7 +257,8 @@ class ModelAnalyticsService {
       ..writeln('=== ISIL KONFOR KİŞİSELLEŞTİRİLMİŞ ML & XAI TEZ RAPORU ===')
       ..writeln('Model Mimarisi: Hibrit ASHRAE 55 + Online Ridge SGD (L2=${model.l2Penalty}, lr0=${model.learningRate})')
       ..writeln('Değerlendirme Yöntemi: Prequential (Test-Then-Train) Walk-Forward Doğrulama')
-      ..writeln('Toplam Geri Bildirim Örneği (N): ${report.sampleCount}')
+      ..writeln('Değerlendirilen Dış Mekân Örneği (N): ${report.sampleCount}')
+      ..writeln('Değerlendirme Dışı İç Mekân Oyu: ${report.indoorCount}')
       ..writeln('Öğrenilen Kişisel Isıl Eşik Kayması: ${report.personalOffsetC >= 0 ? '+' : ''}${report.personalOffsetC.toStringAsFixed(2)} °C (İdeal: ${(22.0 + report.personalOffsetC).toStringAsFixed(2)} °C)')
       ..writeln('Model Bias (b): ${report.bias >= 0 ? '+' : ''}${report.bias.toStringAsFixed(4)}')
       ..writeln()

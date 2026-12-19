@@ -115,6 +115,130 @@ class HistoryStore {
     _save();
   }
 
+  /// Health Connect'ten çekilen 24 saatlik verileri ilgili günün boş/eksik saat kovalarına yazar.
+  Future<void> mergeHealthConnectDay({
+    required DateTime dayDate,
+    required List<double> hrBuckets,
+    required List<double> hrvBuckets,
+    required List<double> tempBuckets,
+    required List<double> stepBuckets,
+    required List<double> scoreBuckets,
+    required int totalSteps,
+    required double totalCalories,
+    required int totalActiveMinutes,
+    required double sleepHours,
+  }) async {
+    final d0 = dateOnly(dayDate);
+    final hasAny = hrBuckets.any((v) => v > 0) ||
+        stepBuckets.any((v) => v > 0) ||
+        totalSteps > 0 ||
+        totalCalories > 0 ||
+        sleepHours > 0;
+    if (!hasAny) return;
+
+    final day = (_all[dayKey(d0)] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    final hours = (day['h'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+    for (var i = 0; i < 24; i++) {
+      final hr = i < hrBuckets.length ? hrBuckets[i] : 0.0;
+      final hrv = i < hrvBuckets.length ? hrvBuckets[i] : 0.0;
+      final temp = i < tempBuckets.length ? tempBuckets[i] : 0.0;
+      final st = i < stepBuckets.length ? stepBuckets[i].round() : 0;
+      final sc = i < scoreBuckets.length ? scoreBuckets[i] : 0.0;
+
+      if (hr <= 0 && st <= 0 && sc <= 0) continue;
+
+      final h = (hours['$i'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+      if (hr > 0) {
+        h['n'] = 1;
+        h['hr'] = hr;
+        if (hrv > 0) {
+          h['hrvn'] = 1;
+          h['hrv'] = hrv;
+        }
+        if (temp > 0) {
+          h['temp'] = temp;
+        }
+      }
+      if (st > 0 && st > _i(h['st'])) {
+        h['st'] = st;
+      }
+      if (sc > 0 && _i(h['sn']) == 0) {
+        h['sn'] = 1;
+        h['sc'] = sc;
+      }
+    }
+
+    if (totalSteps > _i(day['steps'])) day['steps'] = totalSteps;
+    if (totalCalories > _d(day['cal'])) day['cal'] = totalCalories;
+    if (totalActiveMinutes > _i(day['act'])) day['act'] = totalActiveMinutes;
+    if (sleepHours > 0) day['slp'] = sleepHours;
+
+    await _save();
+  }
+
+  /// Health Connect'ten çekilen çok günlük geçmiş verileri (7/30 gün) yerel geçmişe aktarır.
+  Future<void> mergeHealthConnectDays({
+    required DateTime rangeStart,
+    required List<double> hrBuckets,
+    required List<double> hrvBuckets,
+    required List<double> tempBuckets,
+    required List<double> stepBuckets,
+    required List<double> calorieBuckets,
+    required List<double> activeMinuteBuckets,
+    required List<double> sleepBuckets,
+    required List<double> scoreBuckets,
+  }) async {
+    final start = dateOnly(rangeStart);
+    bool changed = false;
+
+    for (var i = 0; i < hrBuckets.length; i++) {
+      final d0 = addDays(start, i);
+      final hr = hrBuckets[i];
+      final hrv = i < hrvBuckets.length ? hrvBuckets[i] : 0.0;
+      final temp = i < tempBuckets.length ? tempBuckets[i] : 0.0;
+      final st = i < stepBuckets.length ? stepBuckets[i].round() : 0;
+      final cal = i < calorieBuckets.length ? calorieBuckets[i] : 0.0;
+      final act = i < activeMinuteBuckets.length ? activeMinuteBuckets[i].round() : 0;
+      final slp = i < sleepBuckets.length ? sleepBuckets[i] : 0.0;
+      final sc = i < scoreBuckets.length ? scoreBuckets[i] : 0.0;
+
+      if (hr <= 0 && st <= 0 && cal <= 0 && slp <= 0) continue;
+
+      changed = true;
+      final day = (_all[dayKey(d0)] ??= <String, dynamic>{}) as Map<String, dynamic>;
+      final hours = (day['h'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+      if (st > _i(day['steps'])) day['steps'] = st;
+      if (cal > _d(day['cal'])) day['cal'] = cal;
+      if (act > _i(day['act'])) day['act'] = act;
+      if (slp > 0) day['slp'] = slp;
+
+      // Günlük ortalama veriyi öğle (12:00) kovasına özet olarak işle (saatlik veri yoksa)
+      final hasHourlyHr = hours.values.any((v) => v is Map && _i(v['n']) > 0);
+      if (!hasHourlyHr && (hr > 0 || sc > 0)) {
+        final h = (hours['12'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+        if (hr > 0) {
+          h['n'] = 1;
+          h['hr'] = hr;
+          if (hrv > 0) {
+            h['hrvn'] = 1;
+            h['hrv'] = hrv;
+          }
+          if (temp > 0) h['temp'] = temp;
+        }
+        if (sc > 0 && _i(h['sn']) == 0) {
+          h['sn'] = 1;
+          h['sc'] = sc;
+        }
+      }
+    }
+
+    if (changed) {
+      await _save();
+    }
+  }
+
   List<HourStat?> hourly(DateTime day, {bool demo = false}) {
     final d0 = dateOnly(day);
     final stored = _all[dayKey(d0)] as Map<String, dynamic>?;

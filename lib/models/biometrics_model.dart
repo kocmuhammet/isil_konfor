@@ -9,6 +9,7 @@ class Biometrics {
   final double sleepHours;
   final DateTime updatedAt;
   final String sourceLabel;
+  final String diagnosticNote;
 
   const Biometrics({
     required this.connected,
@@ -21,12 +22,13 @@ class Biometrics {
     required this.sleepHours,
     required this.updatedAt,
     required this.sourceLabel,
+    this.diagnosticNote = '',
   });
 
   /// Simülasyon tamamen kaldırıldığı için her zaman false döner.
   bool get simulated => false;
 
-  factory Biometrics.disconnected() => Biometrics(
+  factory Biometrics.disconnected({String note = ''}) => Biometrics(
         connected: false,
         heartRate: 0,
         bodyTemp: 0.0,
@@ -37,5 +39,6 @@ class Biometrics {
         sleepHours: 0,
         updatedAt: DateTime.now(),
         sourceLabel: 'Saat bağlı değil',
+        diagnosticNote: note,
       );
 }

@@ -1,0 +1,331 @@
+diff --git a/lib/models/feedback_model.dart b/lib/models/feedback_model.dart
+index 78a0cc5..5f7244c 100644
+--- a/lib/models/feedback_model.dart
++++ b/lib/models/feedback_model.dart
+@@ -17,6 +17,10 @@ class ComfortFeedback {
+   final int steps;
+   final int predictedScore;
+   final bool bioSimulated;
++  /// Oy verildiği anda kullanıcı iç mekânda mıydı? (false = dış mekân)
++  /// Kişisel eşik ve ML yalnızca dış mekân oylarıyla öğrenir; iç mekân oyları
++  /// ayrıca raporlanır (dış hava verisi iç mekân duyumunu temsil etmez).
++  final bool indoor;
+ 
+   const ComfortFeedback({
+     required this.time,
+@@ -35,6 +39,7 @@ class ComfortFeedback {
+     required this.steps,
+     required this.predictedScore,
+     required this.bioSimulated,
++    this.indoor = false,
+   });
+ 
+   Map<String, dynamic> toMap() => {
+@@ -54,6 +59,7 @@ class ComfortFeedback {
+         'steps': steps,
+         'predictedScore': predictedScore,
+         'bioSimulated': bioSimulated,
++        'indoor': indoor,
+       };
+ 
+   factory ComfortFeedback.fromMap(Map<String, dynamic> m) {
+@@ -76,6 +82,7 @@ class ComfortFeedback {
+       steps: i('steps'),
+       predictedScore: i('predictedScore'),
+       bioSimulated: m['bioSimulated'] as bool? ?? true,
++      indoor: m['indoor'] as bool? ?? false,
+     );
+   }
+ }
+diff --git a/lib/screens/feedback_screen.dart b/lib/screens/feedback_screen.dart
+index b113f50..c1eeb5f 100644
+--- a/lib/screens/feedback_screen.dart
++++ b/lib/screens/feedback_screen.dart
+@@ -23,6 +23,7 @@ class FeedbackScreen extends ConsumerStatefulWidget {
+ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+   int? _vote;
+   String _activity = feedbackActivities.first;
++  bool? _indoor; // null = henüz seçilmedi
+   final TextEditingController _note = TextEditingController();
+   bool _sending = false;
+ 
+@@ -42,7 +43,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+     final vote = _vote;
+     if (vote == null) return;
+     setState(() => _sending = true);
+-    final ok = await submitFeedback(ref, vote: vote, activity: _activity, note: _note.text);
++    final ok = await submitFeedback(ref, vote: vote, activity: _activity, indoor: _indoor ?? false, note: _note.text);
+     if (!mounted) return;
+     setState(() => _sending = false);
+     ScaffoldMessenger.of(context).showSnackBar(
+@@ -65,7 +66,9 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+     final count = ref.watch(feedbackCountProvider);
+     final offset = ref.watch(personalOffsetProvider);
+     final mlModel = ref.watch(thermalMlProvider);
+-    final needed = FeedbackStore.minForPersonalization - count;
++    // Kişiselleştirme yalnızca dış mekân oylarına dayanır.
++    final outdoorCount = ref.watch(feedbackStoreProvider).outdoorCount;
++    final needed = FeedbackStore.minForPersonalization - outdoorCount;
+ 
+     Widget kv(String k, String v) => Padding(
+           padding: const EdgeInsets.symmetric(vertical: 5),
+@@ -192,6 +195,61 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+                 ],
+               ),
+             ),
++            const SizedBox(height: 16),
++            AppCard(
++              child: Column(
++                crossAxisAlignment: CrossAxisAlignment.start,
++                children: [
++                  Row(
++                    children: [
++                      Container(
++                        padding: const EdgeInsets.all(8),
++                        decoration: BoxDecoration(
++                          color: p.primarySoft,
++                          borderRadius: BorderRadius.circular(12),
++                        ),
++                        child: Icon(Icons.place_rounded, color: p.primary, size: 20),
++                      ),
++                      const SizedBox(width: 10),
++                      Expanded(
++                        child: Text(
++                          'Şu an neredesin?',
++                          style: TextStyle(
++                            fontWeight: FontWeight.bold,
++                            fontSize: 15.5,
++                            color: p.textPrimary,
++                          ),
++                        ),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 12),
++                  Wrap(
++                    spacing: 10,
++                    runSpacing: 8,
++                    children: [
++                      ChoiceChip(
++                        avatar: const Icon(Icons.park_rounded, size: 18),
++                        label: const Text('Dış mekân'),
++                        selected: _indoor == false,
++                        onSelected: (_) => setState(() => _indoor = false),
++                      ),
++                      ChoiceChip(
++                        avatar: const Icon(Icons.home_rounded, size: 18),
++                        label: const Text('İç mekân'),
++                        selected: _indoor == true,
++                        onSelected: (_) => setState(() => _indoor = true),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 8),
++                  Text(
++                    'Kişisel eşik ve yapay zekâ modeli yalnızca dış mekân oylarıyla öğrenir.',
++                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
++                  ),
++                ],
++              ),
++            ),
+             const SizedBox(height: 18),
+             Text(
+               'Şu an nasıl hissediyorsun?',
+@@ -228,7 +286,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+                 minimumSize: const Size(double.infinity, 50),
+                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+               ),
+-              onPressed: (_vote == null || _sending || weather == null) ? null : _send,
++              onPressed: (_vote == null || _indoor == null || _sending || weather == null) ? null : _send,
+               child: _sending
+                   ? const SizedBox(
+                       width: 20,
+@@ -279,7 +337,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
+                   Text(
+                     needed > 0
+                         ? 'Şimdiye kadar $count geri bildirim verdin. Kişisel eşik hesabı için $needed '
+-                            'geri bildirim daha gerekli. Çevrimiçi Ridge SGD modeli (${mlModel.sampleCount} örnek) '
++                            'dış mekân oyu daha gerekli. Çevrimiçi Ridge SGD modeli (${mlModel.sampleCount} örnek) '
+                             'ilk oydan itibaren öğrenmeye devam ediyor.'
+                         : 'Şimdiye kadar $count geri bildirim verdin. Öğrenilen ideal sıcaklığın '
+                             '≈ ${(22 + offset).toStringAsFixed(1)}°C '
+@@ -347,4 +405,24 @@ class _VoteButton extends StatelessWidget {
+       ),
+     );
+   }
+-}
+\ No newline at end of file
++}
++
++/// Hızlı oy öncesi kullanıcıya iç/dış mekân sorar.
++/// true = iç mekân, false = dış mekân, null = vazgeçildi.
++Future<bool?> askFeedbackPlace(BuildContext context) {
++  return showDialog<bool>(
++    context: context,
++    builder: (ctx) => AlertDialog(
++      title: const Text('Şu an neredesin?'),
++      content: const Text(
++        'Yapay zekâ modeli dış hava koşullarına göre öğrenir. '
++        'İç mekân oyları modeli eğitmez, yalnızca ayrıca kaydedilir.',
++      ),
++      actions: [
++        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
++        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İç mekân')),
++        FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Dış mekân')),
++      ],
++    ),
++  );
++}
+diff --git a/lib/screens/home_screen.dart b/lib/screens/home_screen.dart
+index c146522..ff0166c 100644
+--- a/lib/screens/home_screen.dart
++++ b/lib/screens/home_screen.dart
+@@ -834,10 +834,13 @@ class HomeScreen extends ConsumerWidget {
+                           ? null
+                           : () async {
+                               final opt = feedbackOptions[i];
++                              final indoor = await askFeedbackPlace(context);
++                              if (indoor == null) return; // kullanıcı vazgeçti
+                               final ok = await submitFeedback(
+                                 ref,
+                                 vote: opt.$1,
+                                 activity: 'Belirtilmedi',
++                                indoor: indoor,
+                               );
+                               if (!context.mounted) return;
+                               ScaffoldMessenger.of(context).showSnackBar(
+diff --git a/lib/services/csv_export.dart b/lib/services/csv_export.dart
+index 10682a3..aaec779 100644
+--- a/lib/services/csv_export.dart
++++ b/lib/services/csv_export.dart
+@@ -6,7 +6,7 @@ import '../models/feedback_model.dart';
+ String feedbackToCsv(List<ComfortFeedback> items) {
+   const header = [
+     'time', 'vote', 'activity', 'temp', 'feelsLike', 'effTemp', 'humidity', 'windKmh',
+-    'uv', 'heartRate', 'bodyTemp', 'hrv', 'steps', 'predictedScore', 'bioSimulated',
++    'uv', 'heartRate', 'bodyTemp', 'hrv', 'steps', 'predictedScore', 'bioSimulated', 'indoor',
+   ];
+ 
+   String esc(Object? v) {
+@@ -35,6 +35,7 @@ String feedbackToCsv(List<ComfortFeedback> items) {
+       f.steps,
+       f.predictedScore,
+       f.bioSimulated,
++      f.indoor,
+     ].map(esc).join(','));
+   }
+   return b.toString();
+diff --git a/lib/services/feedback_service.dart b/lib/services/feedback_service.dart
+index e187358..6d129ff 100644
+--- a/lib/services/feedback_service.dart
++++ b/lib/services/feedback_service.dart
+@@ -43,6 +43,7 @@ Future<bool> submitFeedback(
+   WidgetRef ref, {
+   required int vote,
+   required String activity,
++  required bool indoor,
+   String? note,
+ }) async {
+   final weather = ref.read(weatherProvider).valueOrNull;
+@@ -63,7 +64,10 @@ Future<bool> submitFeedback(
+     hrv: evalHrv,
+     sleepHours: evalSleep,
+   );
+-  await ref.read(thermalMlProvider.notifier).trainSample(
++  // ML yalnızca dış mekân oylarıyla eğitilir: model dış hava verisini girdi olarak
++  // kullandığından iç mekân oyları kişisel eşiği ve ağırlıkları yanlış yöne iter.
++  if (!indoor) {
++    await ref.read(thermalMlProvider.notifier).trainSample(
+         temperatureC: weather.temperature,
+         humidity: weather.humidity,
+         windSpeedMs: weather.windSpeed,
+@@ -72,6 +76,7 @@ Future<bool> submitFeedback(
+         userVote: vote,
+         basePmv: baseEval.pmv,
+       );
++  }
+ 
+   // Güncel (kişisel eşik + termoregülasyon + ML) öngörüsünü kaydet.
+   final mlAdj = mlModel.predictAdjustment(
+@@ -107,6 +112,7 @@ Future<bool> submitFeedback(
+     steps: steps,
+     predictedScore: advice.score,
+     bioSimulated: bio.simulated,
++    indoor: indoor,
+   );
+ 
+   await ref.read(feedbackStoreProvider).add(fb);
+diff --git a/lib/services/feedback_store.dart b/lib/services/feedback_store.dart
+index 819f35c..ef582e4 100644
+--- a/lib/services/feedback_store.dart
++++ b/lib/services/feedback_store.dart
+@@ -42,7 +42,12 @@ class FeedbackStore {
+ 
+   int get count => _items.length;
+   List<ComfortFeedback> get items => List.unmodifiable(_items);
+-  bool get personalized => _items.length >= minForPersonalization;
++  List<ComfortFeedback> get outdoorItems => _items.where((f) => !f.indoor).toList();
++  int get outdoorCount => outdoorItems.length;
++  int get indoorCount => _items.length - outdoorCount;
++
++  /// Kişiselleştirme yalnızca dış mekân oylarına dayanır.
++  bool get personalized => outdoorCount >= minForPersonalization;
+ 
+   Future<void> add(ComfortFeedback f) async {
+     _items.add(f);
+@@ -57,7 +62,8 @@ class FeedbackStore {
+ 
+   double personalOffset() {
+     if (!personalized) return 0;
+-    final recent = _items.length > 40 ? _items.sublist(_items.length - 40) : _items;
++    final out = outdoorItems;
++    final recent = out.length > 40 ? out.sublist(out.length - 40) : out;
+     final mean = recent
+             .map((f) => f.effTemp - degreesPerVote * f.vote)
+             .reduce((a, b) => a + b) /
+diff --git a/lib/services/model_analytics_service.dart b/lib/services/model_analytics_service.dart
+index fefc648..43ba37a 100644
+--- a/lib/services/model_analytics_service.dart
++++ b/lib/services/model_analytics_service.dart
+@@ -69,8 +69,12 @@ class ModelBenchmarkReport {
+     required this.bias,
+     required this.features,
+     required this.curve,
++    this.indoorCount = 0,
+   });
+ 
++  /// Değerlendirmeye alınmayan iç mekân oyu sayısı.
++  final int indoorCount;
++
+   bool get hasEnoughData => sampleCount >= 2;
+ }
+ 
+@@ -93,7 +97,9 @@ class ModelAnalyticsService {
+     required double currentPersonalOffset,
+     List<double>? liveNormalizedFeatures,
+   }) {
+-    final sorted = [...feedbacks]..sort((a, b) => a.time.compareTo(b.time));
++    final indoorCount = feedbacks.where((f) => f.indoor).length;
++    final sorted = feedbacks.where((f) => !f.indoor).toList()
++      ..sort((a, b) => a.time.compareTo(b.time));
+     final n = sorted.length;
+ 
+     // Prequential simülasyon için sıfırdan başlayan çevrimiçi model ve geçmiş penceresi
+@@ -228,6 +234,7 @@ class ModelAnalyticsService {
+       bias: currentModel.bias,
+       features: features,
+       curve: curve,
++      indoorCount: indoorCount,
+     );
+   }
+ 
+@@ -250,7 +257,8 @@ class ModelAnalyticsService {
+       ..writeln('=== ISIL KONFOR KİŞİSELLEŞTİRİLMİŞ ML & XAI TEZ RAPORU ===')
+       ..writeln('Model Mimarisi: Hibrit ASHRAE 55 + Online Ridge SGD (L2=${model.l2Penalty}, lr0=${model.learningRate})')
+       ..writeln('Değerlendirme Yöntemi: Prequential (Test-Then-Train) Walk-Forward Doğrulama')
+-      ..writeln('Toplam Geri Bildirim Örneği (N): ${report.sampleCount}')
++      ..writeln('Değerlendirilen Dış Mekân Örneği (N): ${report.sampleCount}')
++      ..writeln('Değerlendirme Dışı İç Mekân Oyu: ${report.indoorCount}')
+       ..writeln('Öğrenilen Kişisel Isıl Eşik Kayması: ${report.personalOffsetC >= 0 ? '+' : ''}${report.personalOffsetC.toStringAsFixed(2)} °C (İdeal: ${(22.0 + report.personalOffsetC).toStringAsFixed(2)} °C)')
+       ..writeln('Model Bias (b): ${report.bias >= 0 ? '+' : ''}${report.bias.toStringAsFixed(4)}')
+       ..writeln()

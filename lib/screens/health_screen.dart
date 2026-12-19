@@ -46,6 +46,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
         ref.read(healthPeriodProvider.notifier).setAnchor(today);
       }
       ref.read(biometricsProvider.notifier).refreshNow();
+      ref.read(historyRecorderProvider).syncFromHealthConnect();
       setState(() => _refreshNonce++);
     }
   }
@@ -60,6 +61,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
     );
     if (picked != null) {
       ref.read(healthPeriodProvider.notifier).setAnchor(picked);
+      await ref.read(historyRecorderProvider).syncFromHealthConnect(specificDay: picked);
     }
   }
 
@@ -109,6 +111,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    ref.watch(historyRecorderProvider);
     ref.watch(historyVersionProvider);
     final sel = ref.watch(healthPeriodProvider);
     final store = ref.watch(historyStoreProvider);
@@ -284,6 +287,9 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
               await ref.read(biometricsProvider.notifier).refreshNow();
               if (ref.read(biometricsProvider).connected) {
                 await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                await ref
+                    .read(historyRecorderProvider)
+                    .syncFromHealthConnect(specificDay: sel.anchor);
               }
               if (!mounted) return;
               setState(() => _refreshNonce++);
@@ -353,6 +359,7 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
                               await ref.read(biometricsProvider.notifier).connectWatch();
                           if (ok) {
                             await ref.read(stepsProvider.notifier).syncWithHealthConnect();
+                            await ref.read(historyRecorderProvider).syncFromHealthConnect();
                           }
                           if (!mounted) return;
                           setState(() => _refreshNonce++);
@@ -364,12 +371,41 @@ class _HealthScreenState extends ConsumerState<HealthScreen> with WidgetsBinding
                   ],
                 ),
               )
-            else
+            else ...[
               InfoNote(
                 icon: Icons.watch_rounded,
                 text:
                     'Tüm veriler ${bio.sourceLabel} üzerinden geçmişiyle birlikte çekiliyor. Vücut sıcaklığı saat verilerinden tahmini hesaplanır.',
               ),
+              if (bio.diagnosticNote.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                AppCard(
+                  padding: const EdgeInsets.all(12),
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.10),
+                  borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.30),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: Color(0xFFD97706), size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          bio.diagnosticNote,
+                          style: TextStyle(fontSize: 11.5, color: p.textPrimary, height: 1.35),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await ref.read(biometricsProvider.notifier).connectWatch();
+                          await ref.read(historyRecorderProvider).syncFromHealthConnect();
+                          if (mounted) setState(() => _refreshNonce++);
+                        },
+                        child: const Text('İzinler', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
             const SizedBox(height: 16),
 
             // 2x2 Dönem Özeti Kartları
