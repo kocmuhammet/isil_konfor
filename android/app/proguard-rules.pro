@@ -9,3 +9,8 @@
 # Health Connect (health eklentisi)
 -keep class androidx.health.** { *; }
 -dontwarn androidx.health.**
+
+# İleride küçültme yeniden açılırsa: JNI ile Dart'tan çağrılan sınıflar
+-keep class io.flutter.plugins.sharedpreferences.** { *; }
+-keep class com.github.dart_lang.jni.** { *; }
+-keep class kotlin.coroutines.Continuation { *; }

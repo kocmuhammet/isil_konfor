@@ -34,8 +34,12 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 küçültme KAPALI: shared_preferences gibi eklentilerin Dart'tan
+            // JNI ile çağrılan metotlarını silip uygulamayı açılışta kilitliyordu
+            // (NoSuchMethodError ... SharedPreferencesApiRegistrar.getAll).
+            // APK yalnızca birkaç MB büyür, açılış güvenilir olur.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
