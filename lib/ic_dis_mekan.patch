@@ -194,6 +194,29 @@ index c146522..ff0166c 100644
                                );
                                if (!context.mounted) return;
                                ScaffoldMessenger.of(context).showSnackBar(
+diff --git a/lib/screens/privacy_screen.dart b/lib/screens/privacy_screen.dart
+index d65e3fd..c73998b 100644
+--- a/lib/screens/privacy_screen.dart
++++ b/lib/screens/privacy_screen.dart
+@@ -148,7 +148,17 @@ class PrivacyScreen extends ConsumerWidget {
+     if (user == null) return;
+ 
+     try {
+-      await FirebaseFirestore.instance.collection('users').doc(user.uid).delete();
++      final userDoc = FirebaseFirestore.instance.collection('users').doc(user.uid);
++      // Firestore'da belge silmek alt koleksiyonları silmez: önce geri bildirimleri sil.
++      final feedbackDocs = await userDoc.collection('feedback').get();
++      for (var i = 0; i < feedbackDocs.docs.length; i += 400) {
++        final batch = FirebaseFirestore.instance.batch();
++        for (final d in feedbackDocs.docs.skip(i).take(400)) {
++          batch.delete(d.reference);
++        }
++        await batch.commit();
++      }
++      await userDoc.delete();
+       await ref.read(historyStoreProvider).clear();
+       await ref.read(feedbackStoreProvider).clear();
+       await ref.read(thermalMlProvider.notifier).resetModel();
 diff --git a/lib/services/csv_export.dart b/lib/services/csv_export.dart
 index 10682a3..aaec779 100644
 --- a/lib/services/csv_export.dart
